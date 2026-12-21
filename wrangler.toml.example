@@ -1,0 +1,12 @@
+name = "nav-site"
+main = "build/index.js"
+compatibility_date = "2024-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nav-site"
+database_id = "<你的 D1 id>"
+
+[[kv_namespaces]]
+binding = "NAVKV"
+id = "<你的 KV id>"
