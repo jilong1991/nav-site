@@ -181,12 +181,13 @@ function html(body, opts = {}) {
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
   const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" data-nav="x" aria-label="进入后台管理">后台</a>` : "";
   const setLink = user ? `<a href="/settings" data-nav="x" aria-label="用户设置">用户设置</a>` : "";
+  const loginLink = user ? "" : `<a href="/login" data-nav="x" aria-label="登录">登录</a>`;
   const navRow = admin
     ? `<a href="/" data-nav="x" aria-label="切换到前台网站">切换前台</a>`
     : (user
       ? `<a href="/" data-nav="x" aria-label="回到公共库首页">公共库首页</a>
        <a href="/logout" data-nav="x" aria-label="退出登录">退出</a>${adminLink}<a href="/mysite" data-nav="x" aria-label="网站设置">网站设置</a>`
-      : `<a href="/login" data-nav="x" aria-label="登录或注册">登录 / 注册</a>`);
+      : "");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -288,7 +289,7 @@ ${extraHead}
 <header>
   <div class="hdtop">
     <p class="hdtitle"><a href="/" data-nav="x">${esc(title)}</a></p>
-    <div class="hdrnav">${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
+    <div class="hdrnav">${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}
 </header>
