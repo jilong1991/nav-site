@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/cover.jpg" width="320" alt="龙龙本人半身照"></p>
+<p align="center"><img src="docs/cover-repo.jpg" width="320" alt="龙龙本人半身照"></p>
 
 # 龙龙视障导航（nav-site）
 
