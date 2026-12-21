@@ -26,6 +26,7 @@ export default {
       if (p === "/me/pick") return await mePick(req, env);
       if (p === "/me/pickadd" && req.method === "POST") return await mePickAdd(req, env);
 
+      if (p === "/download") return await pageDownload(req, env);
       if (p === "/register") return await pageRegister(req, env);
       if (p === "/login") return await pageLogin(req, env);
       if (p === "/find") return await pageFind(req, env);
@@ -281,6 +282,17 @@ footer.site{margin-top:36px;padding-top:12px;border-top:1px solid var(--line);co
 table{width:100%;border-collapse:collapse}
 td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
 #live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+h1.ptitle{font-size:23px;margin:18px 0 6px}
+p.plead{margin:0 0 14px;font-size:15px;color:var(--dim)}
+.dlrow{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--line);padding:14px 2px}
+.dlrow:last-child{border-bottom:none}
+.dlinfo{min-width:0;flex:1 1 auto}
+a.dlname{font-size:18px;font-weight:bold;color:var(--fg);text-decoration:underline;text-underline-offset:4px;display:inline-block;padding:3px 0}
+a.dlname:hover,a.dlname:focus{color:var(--accent)}
+.dlmeta{display:block;font-size:14px;color:var(--dim);margin-top:2px}
+.dlnote{margin:5px 0 0;font-size:14px;color:var(--dim);line-height:1.6}
+.dlbtn{flex:0 0 auto;align-self:center;min-height:46px;min-width:88px;padding:10px 14px;border-radius:10px;background:var(--accent);color:var(--accent-fg);text-decoration:none;font-size:16px;font-weight:bold;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.dlbtn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}
 </style>
 ${extraHead}
 </head>
@@ -289,7 +301,7 @@ ${extraHead}
 <header>
   <div class="hdtop">
     <p class="hdtitle"><a href="/" data-nav="x">${esc(title)}</a></p>
-    <div class="hdrnav">${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
+    <div class="hdrnav"><a href="/download" data-nav="x" aria-label="读屏软件下载入口">下载</a>${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}
 </header>
@@ -517,6 +529,49 @@ async function pageHome(req, env) {
   return new Response(html(body, { title: SITE.site_name || "龙龙导航", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
+/* ---------- 读屏下载页 ---------- */
+const DL_ITEMS = [
+  { plat: "win", name: "NVDA 懒人版", ver: "2026.12.21", size: "约 210 兆", note: "NVDA 中文站做的免配置版，装完就能用，自带中文语音和常用插件", url: "https://gitcode.com/nvdacn/NVDA_Lazy_Edition/releases/download/2026.12.21/NVDA_Lazy_Edition_2026.12.21.zip", home: "https://nvdacn.com/index.php/archives/894/", direct: true },
+  { plat: "win", name: "争渡读屏", ver: "官方最新版", size: "约 105 兆", note: "免费公益授权可直接用，在线授权和加密狗授权需要付费", url: "https://www.zd.hk/download-down-type-zdsr.htm", home: "https://www.zdsr.com/", direct: true },
+  { plat: "win", name: "保益电脑读屏", ver: "12.30", size: "约 332 兆", note: "保益互动出品，需要保益账号或授权才能长期使用", url: "http://down.bjbyhd.com/BoyPcReader/boyPcReaderSetup_v12.30.exe", home: "https://www.bjbyhd.com/DownloadList", direct: true },
+  { plat: "win", name: "阳光读屏", ver: "需向盲文图书馆获取", size: "", note: "中国盲文出版社出品，个人版通过中国盲文图书馆领取，没有公开的安装包直链", url: "https://www.blc.org.cn/", home: "https://www.blc.org.cn/", direct: false },
+  { plat: "android", name: "天坦读屏", ver: "8.8.0", size: "约 80 兆", note: "免费，国内用户最多的安卓读屏之一，装完按语音提示激活", url: "https://soundback-apps.oss-cn-shanghai.aliyuncs.com/comandroidtback/apk/%E5%A4%A9%E5%9D%A6%E8%AF%BB%E5%B1%8F-tatans-8.8.0.apk", home: "https://www.tatans.cn/product.html", direct: true },
+  { plat: "android", name: "解说读屏", ver: "20261008 稳定版", size: "约 58 兆", note: "这是标准版，另有解说 Max 大包版，官网可以选", url: "http://cdn.nirenr.com/release/jieshuo-20261008.apk", home: "https://www.jieshuo.ltd/", direct: true },
+  { plat: "android", name: "保益悦听", ver: "V12", size: "约 293 兆", note: "保益安卓读屏，给的是压缩包，下载后先解压再安装", url: "http://down.bjbyhd.com/download/%E4%BF%9D%E7%9B%8A%E6%82%A6%E5%90%ACV12%E6%89%8B%E6%9C%BA%E8%AF%BB%E5%B1%8F.zip", home: "https://www.bjbyhd.com/DownloadList", direct: true },
+  { plat: "android", name: "点明安卓", ver: "应用商店最新版", size: "", note: "官网不提供安装包，建议在手机应用商店搜“点明安卓”安装，或者到点明圈找安装包", url: "http://www.dmrjkj.com/home.do", home: "http://www.dmrjkj.com/home.do", direct: false },
+];
+
+function dlRow(it) {
+  const plat = it.plat === "win" ? "Windows 版" : "安卓版";
+  const meta = [plat, it.ver, it.size].filter(Boolean).join(" · ");
+  const label = (it.direct ? "下载 " : "打开 ") + it.name + "，" + meta;
+  const tgt = it.direct ? "" : ' target="_blank"';
+  const btn = it.direct
+    ? `<a class="dlbtn" href="${esc(it.url)}" rel="noreferrer" aria-label="${esc(label)}">下载</a>`
+    : `<a class="dlbtn ghost" href="${esc(it.url)}" rel="noreferrer" aria-label="${esc(label)}"${tgt}>去官网</a>`;
+  return `<div class="dlrow">
+    <div class="dlinfo">
+      <a class="dlname" href="${esc(it.url)}" rel="noreferrer" aria-label="${esc(label)}"${tgt}>${esc(it.name)}</a>
+      <span class="dlmeta">${esc(meta)}</span>
+      <p class="dlnote">${esc(it.note)}</p>
+    </div>
+    ${btn}
+  </div>`;
+}
+
+async function pageDownload(req, env) {
+  const user = await session(req, env, "sid");
+  const win = DL_ITEMS.filter((x) => x.plat === "win");
+  const and = DL_ITEMS.filter((x) => x.plat === "android");
+  const body = `
+  <h1 class="ptitle">下载各厂读屏</h1>
+  <p class="plead">共 ${DL_ITEMS.length} 个：Windows 版 ${win.length} 个，安卓版 ${and.length} 个。点软件名或者右边的下载按钮都能直接下。安装包都来自各家官方渠道，我们不转存、不改包，授权和收费问题请找各家官方。</p>
+  <section class="cat"><h2>Windows 版</h2>${win.map(dlRow).join("")}</section>
+  <section class="cat"><h2>安卓版</h2>${and.map(dlRow).join("")}</section>
+  <p class="hint">Windows 装好后按 Insert 键就能出声；安卓装完要到系统设置里把读屏服务打开，不同手机的开关名字不一样。</p>`;
+  return new Response(html(body, { title: "下载各厂读屏", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+}
+
 /* ---------- 个人页 ---------- */
 async function pageMe(req, env) {
   const user = await session(req, env, "sid");
@@ -740,7 +795,7 @@ function notFound() {
   <a class="btn ghost" href="/" target="_blank" rel="noopener" data-nav="x">新窗口打开首页</a></p>`, { title: "页面不存在" }), { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
-const RESERVED_SLUG = new Set(["admin", "me", "login", "register", "logout", "settings", "mysite", "find", "s", "u", "a", "api", "home", "mod", "favicon", "robots", "search"]);
+const RESERVED_SLUG = new Set(["admin", "me", "login", "register", "logout", "settings", "mysite", "find", "s", "u", "a", "api", "home", "mod", "favicon", "robots", "search", "download"]);
 const SITE_ORIGIN = "https://long888.de5.net";
 
 function csvCell(v) {
