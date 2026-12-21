@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/cover.jpg" width="320" alt="龙龙本人半身照"></p>
+
 # 龙龙视障导航（nav-site）
 
 一个给盲人、低视力用户的导航站，纯 Cloudflare Worker + D1 + KV 实现，不依赖任何服务器、不需要备案、几乎没有成本。界面专门按读屏（NVDA、争渡、保益、TalkBack、旁白）的习惯打磨：每个按钮都有中文无障碍标签，焦点顺序按阅读习惯排，不用字号缩放、不弹无意义提示。
