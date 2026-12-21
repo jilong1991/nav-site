@@ -571,11 +571,53 @@ async function dlProbeTatan() {
   return { ver: String(d.verName || ""), url: String(d.downUrl), size: Number(d.size) || 0 };
 }
 
+// 通用取文件大小：先 Range 拿 content-range，再退回 content-length
+async function dlSizeOf(url) {
+  try {
+    const h = await fetch(url, { headers: { "user-agent": UA_DL, range: "bytes=0-0" } });
+    const cr = /\/\s*(\d+)/.exec(h.headers.get("content-range") || "");
+    try { if (h.body) await h.body.cancel(); } catch (e) {}
+    if (cr) return Number(cr[1]);
+    const cl = Number(h.headers.get("content-length") || 0);
+    return cl > 1 ? cl : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+// 点明官网软件页里能读到最新安装包
+async function dlProbeDianming() {
+  const r = await fetch("http://www.dmrjkj.com/software_update_log.do?baseId=1&id=0", { headers: { "user-agent": UA_DL, accept: "text/html" }, cf: { cacheTtl: 0 } });
+  if (!r.ok) return null;
+  const t = await r.text();
+  const d = (t.match(/点明安卓(\d{8})\.apk/) || [])[1];
+  if (!d) return null;
+  const url = "http://dmbsc.dmrjkj.cn/" + ["应用推荐", "点明新应用", "点明安卓" + d + ".apk"].map(encodeURIComponent).join("/");
+  const size = await dlSizeOf(url);
+  const ver = (t.match(/15\.\d+\.\d+/) || [])[0] || d;
+  return { ver, url, size, date: d };
+}
+
+// 解说官网首页列出各版本 apk，取最新日期的标准版
+async function dlProbeJieshuo() {
+  const r = await fetch("https://www.jieshuo.ltd/", { headers: { "user-agent": UA_DL, accept: "text/html" }, cf: { cacheTtl: 0 } });
+  if (!r.ok) return null;
+  const t = await r.text();
+  const ds = Array.from(t.matchAll(/jieshuo-(\d{8})\.apk/g)).map((m) => m[1]).sort();
+  const d = ds[ds.length - 1];
+  if (!d) return null;
+  const url = "http://cdn.nirenr.com/release/jieshuo-" + d + ".apk";
+  const ver = d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6) + " 稳定版";
+  return { ver, url, size: await dlSizeOf(url), date: d };
+}
+
 async function dlRefresh(env) {
   const cur = (await env.NAVKV.get(DL_AUTO_KEY, "json")) || {};
-  const next = { at: Date.now(), nvda: cur.nvda || null, tatan: cur.tatan || null };
+  const next = { at: Date.now(), nvda: cur.nvda || null, tatan: cur.tatan || null, jieshuo: cur.jieshuo || null, dianming: cur.dianming || null };
   try { const nv = await dlProbeNVDA(); if (nv && nv.url) next.nvda = nv; else console.error("dlProbeNVDA empty"); } catch (e) { console.error("dlProbeNVDA err " + (e && e.message)); }
   try { const tt = await dlProbeTatan(); if (tt && tt.url) next.tatan = tt; else console.error("dlProbeTatan empty"); } catch (e) { console.error("dlProbeTatan err " + (e && e.message)); }
+  try { const js = await dlProbeJieshuo(); if (js && js.url) next.jieshuo = js; else console.error("dlProbeJieshuo empty"); } catch (e) { console.error("dlProbeJieshuo err " + (e && e.message)); }
+  try { const dm = await dlProbeDianming(); if (dm && dm.url) next.dianming = dm; else console.error("dlProbeDianming empty"); } catch (e) { console.error("dlProbeDianming err " + (e && e.message)); }
   await env.NAVKV.put(DL_AUTO_KEY, JSON.stringify(next));
   return next;
 }
@@ -586,9 +628,9 @@ const DL_ITEMS = [
   { plat: "win", name: "保益电脑读屏", ver: "12.30", size: "约 332 兆", note: "保益互动出品，需要保益账号或授权才能长期使用", url: "http://down.bjbyhd.com/BoyPcReader/boyPcReaderSetup_v12.30.exe", home: "https://www.bjbyhd.com/DownloadList", direct: true },
   { plat: "win", name: "阳光读屏", ver: "需向盲文图书馆获取", size: "", note: "中国盲文出版社出品，个人版通过中国盲文图书馆领取，没有公开的安装包直链", url: "https://www.blc.org.cn/", home: "https://www.blc.org.cn/", direct: false },
   { auto: "tatan", plat: "android", name: "天坦读屏", ver: "8.8.0", size: "约 80 兆", note: "免费，国内用户最多的安卓读屏之一，装完按语音提示激活", url: "https://soundback-apps.oss-cn-shanghai.aliyuncs.com/comandroidtback/apk/%E5%A4%A9%E5%9D%A6%E8%AF%BB%E5%B1%8F-tatans-8.8.0.apk", home: "https://www.tatans.cn/product.html", direct: true },
-  { plat: "android", name: "解说读屏", ver: "20261008 稳定版", size: "约 58 兆", note: "这是标准版，另有解说 Max 大包版，官网可以选", url: "http://cdn.nirenr.com/release/jieshuo-20261008.apk", home: "https://www.jieshuo.ltd/", direct: true },
+  { auto: "jieshuo", plat: "android", name: "解说读屏", ver: "20261008 稳定版", size: "约 58 兆", note: "这是标准版，另有解说 Max 大包版，官网可以选", url: "http://cdn.nirenr.com/release/jieshuo-20261008.apk", home: "https://www.jieshuo.ltd/", direct: true },
   { plat: "android", name: "保益悦听", ver: "V12", size: "约 293 兆", note: "保益安卓读屏，给的是压缩包，下载后先解压再安装", url: "http://down.bjbyhd.com/download/%E4%BF%9D%E7%9B%8A%E6%82%A6%E5%90%ACV12%E6%89%8B%E6%9C%BA%E8%AF%BB%E5%B1%8F.zip", home: "https://www.bjbyhd.com/DownloadList", direct: true },
-  { plat: "android", name: "点明安卓", ver: "应用商店最新版", size: "", note: "官网不提供安装包，建议在手机应用商店搜“点明安卓”安装，或者到点明圈找安装包", url: "http://www.dmrjkj.com/home.do", home: "http://www.dmrjkj.com/home.do", direct: false },
+  { auto: "dianming", plat: "android", name: "点明安卓", ver: "15.12.11", size: "约 67 兆", note: "官网直接给安装包；另有公益版压缩包约 576 兆，去官网下载页选", url: "http://dmbsc.dmrjkj.cn/%E5%BA%94%E7%94%A8%E6%8E%A8%E8%8D%90/%E7%82%B9%E6%98%8E%E6%96%B0%E5%BA%94%E7%94%A8/%E7%82%B9%E6%98%8E%E5%AE%89%E5%8D%9320261211.apk", home: "http://www.dmrjkj.com/software_detail.do?id=1", direct: true },
 ];
 
 function dlRow(it) {
@@ -626,8 +668,8 @@ async function pageDownload(req, env) {
   const win = items.filter((x) => x.plat === "win");
   const and = items.filter((x) => x.plat === "android");
   const stamp = auto && auto.at
-    ? `<p class="hint">NVDA 和天坦的版本、大小每天自动核对一次，最近一次核对是 ${esc(dlDay(auto.at))}。</p>`
-    : `<p class="hint">NVDA 和天坦的版本、大小每天自动核对一次。</p>`;
+    ? `<p class="hint">NVDA、天坦、解说、点明的版本和大小每天自动核对一次，最近一次核对是 ${esc(dlDay(auto.at))}。</p>`
+    : `<p class="hint">NVDA、天坦、解说、点明的版本和大小每天自动核对一次。</p>`;
   const body = `
   <h1 class="ptitle">下载各厂读屏</h1>
   <p class="plead">共 ${items.length} 个：Windows 版 ${win.length} 个，安卓版 ${and.length} 个。点软件名或者右边的下载按钮都能直接下。安装包都来自各家官方渠道，我们不转存、不改包，授权和收费问题请找各家官方。</p>
