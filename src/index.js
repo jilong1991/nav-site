@@ -183,14 +183,14 @@ function html(body, opts = {}) {
   const qqHref = S.qq_url || (S.qq_num ? `https://wpa.qq.com/msgrd?v=3&uin=${S.qq_num}&site=qq&menu=yes` : "");
   const mailHref = S.mail_url ? (/^mailto:/i.test(S.mail_url) ? S.mail_url : "mailto:" + S.mail_url) : "";
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
-  const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" data-nav="x" aria-label="进入后台管理">后台</a>` : "";
-  const setLink = user ? `<a href="/settings" data-nav="x" aria-label="用户设置">用户设置</a>` : "";
-  const loginLink = user ? "" : `<a href="/login" data-nav="x" aria-label="登录">登录</a>`;
+  const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" aria-label="进入后台管理">后台</a>` : "";
+  const setLink = user ? `<a href="/settings" aria-label="用户设置">用户设置</a>` : "";
+  const loginLink = user ? "" : `<a href="/login" aria-label="登录">登录</a>`;
   const navRow = admin
-    ? `<a href="/" data-nav="x" aria-label="切换到前台网站">切换前台</a>`
+    ? `<a href="/" aria-label="切换到前台网站">切换前台</a>`
     : (user
-      ? `<a href="/" data-nav="x" aria-label="回到公共库首页">公共库首页</a>
-       <a href="/logout" data-nav="x" aria-label="退出登录">退出</a>${adminLink}<a href="/mysite" data-nav="x" aria-label="网站设置">网站设置</a>`
+      ? `<a href="/" aria-label="回到公共库首页">公共库首页</a>
+       <a href="/logout" aria-label="退出登录">退出</a>${adminLink}<a href="/mysite" aria-label="网站设置">网站设置</a>`
       : "");
   return `<!doctype html>
 <html lang="zh-CN">
@@ -225,7 +225,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei"
   ul.list{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
-a:focus,button:focus,input:focus,h2:focus{outline:3px solid var(--focus);outline-offset:2px}
+a:focus,button:focus,input:focus,h2:focus,textarea:focus,select:focus{outline:none}
 header{display:block;padding:8px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;background:var(--bg)}
 .hdtop{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .hdtitle{font-size:15px;font-weight:bold;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -294,8 +294,8 @@ ${extraHead}
 <div class="wrap">
 <header>
   <div class="hdtop">
-    <p class="hdtitle"><a href="/" data-nav="x">${esc(title)}</a></p>
-    <div class="hdrnav"><a href="/download" data-nav="x" aria-label="读屏软件下载入口">下载</a>${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
+    <p class="hdtitle"><a href="/">${esc(title)}</a></p>
+    <div class="hdrnav"><a href="/download" aria-label="读屏软件下载入口">下载</a>${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}
 </header>
@@ -624,27 +624,11 @@ const DL_ITEMS = [
   { auto: "dianming", plat: "android", name: "点明安卓", ver: "15.12.11", size: "约 67 兆", note: "官网直接给安装包；另有公益版压缩包约 576 兆，去官网下载页选", url: "http://dmbsc.dmrjkj.cn/%E5%BA%94%E7%94%A8%E6%8E%A8%E8%8D%90/%E7%82%B9%E6%98%8E%E6%96%B0%E5%BA%94%E7%94%A8/%E7%82%B9%E6%98%8E%E5%AE%89%E5%8D%9320261211.apk", home: "http://www.dmrjkj.com/software_detail.do?id=1", direct: true },
 ];
 
-function dlTile(it, idx) {
-  const k = Number(idx) + 1;
+function dlTile(it) {
   const label = it.direct ? "下载 " + it.name : "打开 " + it.name + " 官网";
   const tgt = it.direct ? "" : ' target="_blank"';
-  return `<li><a href="${esc(it.url)}" data-k="${k}" data-n="${esc(it.name)}" aria-label="${esc(label)}" rel="noreferrer"${tgt}><span>${esc(it.name)}</span></a></li>`;
+  return `<li><a href="${esc(it.url)}" data-nav="x" data-n="${esc(it.name)}" aria-label="${esc(label)}" rel="noreferrer"${tgt}><span>${esc(it.name)}</span></a></li>`;
 }
-
-const DL_KEYS = `<script>
-(function(){
-  document.addEventListener('keydown', function(e){
-    if(!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    var m = /^[1-9]$/.exec(e.key || ''); if(!m) return;
-    var a = document.querySelector('ul.list a[data-k="' + m[0] + '"]'); if(!a) return;
-    e.preventDefault();
-    var live = document.getElementById('live');
-    if (live) live.textContent = '正在打开 ' + (a.getAttribute('data-n') || '');
-    if (a.getAttribute('target') === '_blank') { window.open(a.href, '_blank'); }
-    else { window.location.href = a.href; }
-  });
-})();
-</script>`;
 
 async function pageDownload(req, env) {
   const user = await session(req, env, "sid");
@@ -662,12 +646,12 @@ async function pageDownload(req, env) {
   });
   const win = items.filter((x) => x.plat === "win");
   const and = items.filter((x) => x.plat === "android");
-  const tilesOf = (p) => items.map((it, i) => ({ it, i })).filter((o) => o.it.plat === p).map((o) => dlTile(o.it, o.i)).join("");
+  const tilesOf = (p) => items.map((it, i) => ({ it, i })).filter((o) => o.it.plat === p).map((o) => dlTile(o.it)).join("");
   const body = `
   <h1 class="ptitle">下载各厂读屏</h1>
-  <section class="cat"><h2>Windows 版</h2><ul class="list">${tilesOf("win")}</ul></section>
-  <section class="cat"><h2>安卓版</h2><ul class="list">${tilesOf("android")}</ul></section>
-  ${DL_KEYS}`;
+  <section class="cat"><h2 data-nav="z">Windows 版</h2><ul class="list">${tilesOf("win")}</ul></section>
+  <section class="cat"><h2 data-nav="z">安卓版</h2><ul class="list">${tilesOf("android")}</ul></section>
+`;
   return new Response(html(body, { title: "下载各厂读屏", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
