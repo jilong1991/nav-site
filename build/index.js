@@ -14,6 +14,7 @@ export default {
       await loadSettings(env);
       GLOBAL_UI = await uiOf(env, await adminUidOf(env));
       GLOBAL_DL = Object.assign(await dlMetaOf(env, await adminUidOf(env)), { href: "/download" });
+      GLOBAL_PAGES = await dlLinksOf(env, "admin", await adminUidOf(env));
       if (p === "/") return await pageHome(req, env);
       if (p === "/me") return await pageMe(req, env);
       if (p === "/me/add" && req.method === "POST") return await meAdd(req, env);
@@ -28,7 +29,7 @@ export default {
       if (p === "/me/pick") return await mePick(req, env);
       if (p === "/me/pickadd" && req.method === "POST") return await mePickAdd(req, env);
 
-      if (p === "/download") return await pageDownload(req, env);
+      if (p === "/download") return await serveDlPage(req, env, "admin", null, "download");
       if (p === "/register") return await pageRegister(req, env);
       if (p === "/site.css") return new Response(SITE_CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=31536000, immutable" } });
       if (p === "/login") return await pageLogin(req, env);
@@ -45,22 +46,43 @@ export default {
       if (p.startsWith("/admin")) return await pageAdmin(req, env, url);
       if (p === "/s" || p.startsWith("/s/")) return notFound();
       if (p === "/u" || p.startsWith("/u/")) return await pageUserPage(req, env, decodeURIComponent(p.slice(3)));
-      if (p.length > 9 && p.endsWith("/download") && !p.slice(1, -9).includes("/")) {
-        const sl = decodeURIComponent(p.slice(1, -9));
-        const u = await env.DB.prepare("SELECT id,slug,username FROM users WHERE slug=? OR username=?").bind(sl, sl).first();
-        if (!u) return notFound();
-        const uid = u.id, href = "/" + encodeURIComponent(u.slug || u.username) + "/download";
-        const ui = await uiOf(env, uid);
-        const dl = Object.assign(await dlMetaOf(env, uid), { href });
-        return await pageDownload(req, env, "u" + uid, ui, dl);
+      if (p.length > 1 && p.slice(1).includes("/") && !p.slice(1, -1).includes("/") && p !== "/site.css") {
+        const m2 = p.match(/^\/([^/]+)\/([^/]+)$/);
+        if (m2) {
+          const sl2 = decodeURIComponent(m2[1]), ps2 = decodeURIComponent(m2[2]);
+          if (sl2 !== "api" && sl2 !== "a" && sl2 !== "mysite" && sl2 !== "settings" && sl2 !== "admin") {
+            const u2 = await env.DB.prepare("SELECT id,slug,username FROM users WHERE slug=? OR username=?").bind(sl2, sl2).first();
+            if (!u2) return notFound();
+            await dlEnsure(env);
+            const pg2 = await env.DB.prepare("SELECT id,slug FROM dl_pages WHERE owner=? AND slug=?").bind("u" + u2.id, ps2).first();
+            const ap2 = await env.DB.prepare("SELECT id,slug FROM dl_pages WHERE owner='admin' AND slug=?").bind(ps2).first();
+            if (pg2 || ap2) return await serveDlPage(req, env, "u" + u2.id, u2.id, ps2);
+          }
+        }
       }
-      if (p.length > 1 && !p.slice(1).includes("/")) return await pageUserPage(req, env, decodeURIComponent(p.slice(1)));
+      if (p.length > 1 && !p.slice(1).includes("/")) {
+        await dlEnsure(env);
+        const ps3 = decodeURIComponent(p.slice(1));
+        const pg3 = await env.DB.prepare("SELECT id,slug FROM dl_pages WHERE owner='admin' AND slug=?").bind(ps3).first();
+        if (pg3 && ps3 !== "download") return await serveDlPage(req, env, "admin", null, ps3);
+        return await pageUserPage(req, env, ps3);
+      }
       return notFound();
     } catch (e) {
       return new Response("服务器出错了：" + (e && e.message ? e.message : e), { status: 500, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
     }
   },
   async scheduled(event, env, ctx) {
+    const c = String(event.cron || "");
+    if (c === "0 */6 * * *") { ctx.waitUntil(healthRetry(env).catch(() => null)); return; }
+    if (c === "5 3 1 * *") {
+      ctx.waitUntil((async () => {
+        await healthRun(env, "all", 0).catch(() => null);
+        const m = new Date().getUTCMonth();
+        if (m % 3 === 0) await backupNow(env).catch(() => null);
+      })());
+      return;
+    }
     ctx.waitUntil(dlRefresh(env).catch(() => null));
   },
 };
@@ -266,7 +288,7 @@ function html(body, opts = {}) {
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
   const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" aria-label="进入后台管理">后台</a>` : "";
   const setLink = user ? `<a href="/settings" aria-label="用户设置">用户设置</a>` : "";
-  const loginLink = user ? "" : `<a href="/login" aria-label="登录">登录</a>`;
+  const loginLink = (user || admin) ? "" : `<a href="/login" aria-label="登录">登录</a>`;
   const navRow = admin
     ? `<a href="/" aria-label="切换到前台网站">切换前台</a>`
     : (user
@@ -274,6 +296,8 @@ function html(body, opts = {}) {
        <a href="/logout" aria-label="退出登录">退出</a>${adminLink}<a href="/mysite" aria-label="网站设置">网站设置</a>`
       : "");
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
+  const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);
+  const dlBtns = dlList.filter((x) => !Number(x.hidden)).map((x) => `<a href="${esc(x.href)}" aria-label="${esc(x.label || x.name)}">${esc(x.name)}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -292,7 +316,7 @@ ${extraHead}
 <header>
   <div class="hdtop">
     <p class="hdtitle"><a href="/">${esc(title)}</a></p>
-    <div class="hdrnav">${dl.hidden ? "" : `<a href="${esc(dl.href)}" aria-label="${esc(dl.label)}">${esc(dl.name)}</a>`}${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
+    <div class="hdrnav">${dlBtns}${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}
 </header>
@@ -629,39 +653,134 @@ let DL_READY = 0;
 
 async function dlEnsure(env) {
   if (DL_READY) return;
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cats(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0)").run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, url TEXT, cat INTEGER, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, auto TEXT, direct INTEGER DEFAULT 1)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cats(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, page INTEGER DEFAULT 1)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, url TEXT, cat INTEGER, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, auto TEXT, direct INTEGER DEFAULT 1, page INTEGER DEFAULT 1)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_pages(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, label TEXT, slug TEXT, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0)").run();
   DL_READY = 1;
 }
 
-async function dlSeed(env, owner) {
-  const c1 = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden) VALUES(?,?,?,0)").bind(owner, "Windows 版", 20).run();
-  const c2 = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden) VALUES(?,?,?,0)").bind(owner, "安卓版", 10).run();
+async function dlSeed(env, owner, pageId = 1) {
+  const c1 = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden,page) VALUES(?,?,?,0,?)").bind(owner, "Windows 版", 20, pageId).run();
+  const c2 = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden,page) VALUES(?,?,?,0,?)").bind(owner, "安卓版", 10, pageId).run();
   const idWin = (c1.meta && c1.meta.last_row_id) || 0;
   const idAnd = (c2.meta && c2.meta.last_row_id) || 0;
   let n = DL_ITEMS.length;
   for (const it of DL_ITEMS) {
     const cat = it.plat === "win" ? idWin : idAnd;
     const sort = n--;
-    await env.DB.prepare("INSERT INTO dl_items(owner,name,url,cat,sort,hidden,auto,direct) VALUES(?,?,?,?,?,0,?,?)").bind(owner, it.name, it.url, cat, sort, it.auto || "", it.direct ? 1 : 0).run();
+    await env.DB.prepare("INSERT INTO dl_items(owner,name,url,cat,sort,hidden,auto,direct,page) VALUES(?,?,?,?,?,0,?,?,?)").bind(owner, it.name, it.url, cat, sort, it.auto || "", it.direct ? 1 : 0, pageId).run();
   }
 }
 
-async function dlLoad(env, owner) {
+async function dlLoad(env, owner, pageId) {
   await dlEnsure(env);
+  if (pageId == null) {
+    const pages = await dlPagesOf(env, owner, owner && owner !== "admin" ? Number(String(owner).slice(1)) : await adminUidOf(env));
+    pageId = pages[0] ? pages[0].id : 1;
+  }
   const q = async () => ([
-    (await env.DB.prepare("SELECT id,name,sort,hidden FROM dl_cats WHERE owner=? ORDER BY sort DESC,id").bind(owner).all()).results || [],
-    (await env.DB.prepare("SELECT id,name,url,cat,sort,hidden,auto,direct FROM dl_items WHERE owner=? ORDER BY sort DESC,id").bind(owner).all()).results || [],
+    (await env.DB.prepare("SELECT id,name,sort,hidden FROM dl_cats WHERE owner=? AND page=? ORDER BY sort DESC,id").bind(owner, pageId).all()).results || [],
+    (await env.DB.prepare("SELECT id,name,url,cat,sort,hidden,auto,direct FROM dl_items WHERE owner=? AND page=? ORDER BY sort DESC,id").bind(owner, pageId).all()).results || [],
   ]);
   let [cats, items] = await q();
-  if (!cats.length) {
-    await dlSeed(env, owner);
+  const total = (await env.DB.prepare("SELECT count(*) c FROM dl_items WHERE owner=?").bind(owner).first()) || { c: 0 };
+  if (!Number(total.c)) {
+    await dlSeed(env, owner, pageId);
+    [cats, items] = await q();
+  } else if (!cats.length && items.length) {
+    await env.DB.prepare("UPDATE dl_cats SET page=? WHERE owner=?").bind(pageId, owner).run();
+    await env.DB.prepare("UPDATE dl_items SET page=? WHERE owner=?").bind(pageId, owner).run();
     [cats, items] = await q();
   }
   return { cats, items };
 }
 
+/* ---------- 独立页面 ---------- */
+const PAGE_MAX = 3;
+
+async function dlPagesOf(env, owner, uid) {
+  await dlEnsure(env);
+  let rows = (await env.DB.prepare("SELECT id,owner,name,label,slug,sort,hidden FROM dl_pages WHERE owner=? ORDER BY sort DESC,id").bind(owner).all()).results || [];
+  if (rows.length) return rows;
+  let nm = "下载", lb = "读屏软件下载入口", hd = 0;
+  if (uid) {
+    try {
+      const us = await userSettings(env, uid);
+      nm = String(us.dl_name || "").trim() || nm;
+      lb = String(us.dl_label || "").trim() || lb;
+      hd = us.dl_hidden === "1" ? 1 : 0;
+    } catch (e) {}
+  }
+  const slug = owner === "admin" ? "download" : "download";
+  const r = await env.DB.prepare("INSERT INTO dl_pages(owner,name,label,slug,sort,hidden) VALUES(?,?,?,?,?,?)").bind(owner, nm, lb, slug, 100, hd).run();
+  const pid = (r.meta && r.meta.last_row_id) || 0;
+  if (pid) {
+    await env.DB.prepare("UPDATE dl_cats SET page=? WHERE owner=?").bind(pid, owner).run();
+    await env.DB.prepare("UPDATE dl_items SET page=? WHERE owner=?").bind(pid, owner).run();
+  }
+  rows = [{ id: pid, owner, name: nm, label: lb, slug, sort: 100, hidden: hd }];
+  return rows;
+}
+
+function slugClean(v) {
+  return String(v || "").toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 20);
+}
+
+function autoSlug(pages) {
+  for (let i = 2; i <= PAGE_MAX + 2; i++) {
+    const s = "p" + i;
+    if (!pages.some((p) => String(p.slug) === s)) return s;
+  }
+  return "p" + (pages.length + 1);
+}
+
+async function dlLinksOf(env, owner, uid, userSlug) {
+  const pub = await dlPagesOf(env, "admin", await adminUidOf(env));
+  const isMine = owner && owner !== "admin";
+  const mine = isMine ? await dlPagesOf(env, owner, uid) : [];
+  const base = isMine ? "/" + encodeURIComponent(userSlug || "") + "/" : "/";
+  const out = [];
+  for (const p of pub) {
+    const ov = mine.find((x) => String(x.slug) === String(p.slug));
+    out.push({ name: ov ? ov.name : p.name, label: ov ? ov.label : p.label, hidden: ov ? Number(ov.hidden) : Number(p.hidden), href: base + encodeURIComponent(p.slug) });
+  }
+  for (const p of mine) {
+    if (!pub.some((x) => String(x.slug) === String(p.slug))) out.push({ name: p.name, label: p.label, hidden: Number(p.hidden), href: base + encodeURIComponent(p.slug) });
+  }
+  return out;
+}
+
+async function serveDlPage(req, env, owner, uid, pageSlug) {
+  const user = await session(req, env, "sid");
+  const auid = await adminUidOf(env);
+  const isMine = owner && owner !== "admin";
+  const pages = await dlPagesOf(env, owner, isMine ? uid : auid);
+  const page = pages.find((p) => String(p.slug) === String(pageSlug)) || pages[0];
+  let userSlug = "";
+  if (isMine) {
+    const u0 = await env.DB.prepare("SELECT slug,username FROM users WHERE id=?").bind(uid).first();
+    userSlug = (u0 && (u0.slug || u0.username)) || "";
+  }
+  let auto = null;
+  try { auto = await env.NAVKV.get(DL_AUTO_KEY, "json"); } catch (e) {}
+  if (!auto) { try { auto = await dlRefresh(env); } catch (e) { auto = null; } }
+  const { cats, items } = await dlLoad(env, owner, page.id);
+  const tilesOf = (catId) => items.filter((x) => x.cat === catId && !Number(x.hidden)).map((x) => {
+    const a = x.auto && auto ? auto[x.auto] : null;
+    return { name: x.name, url: (a && a.url) ? a.url : x.url, direct: Number(x.direct) === 1 };
+  });
+  const secs = cats.filter((c) => !Number(c.hidden))
+    .map((c) => `<section class="cat"><h2 data-nav="z">${esc(c.name)}</h2><ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`)
+    .join("");
+  const plead = String(page.slug) === "download" ? `<p class="plead">我们不生产读屏软件，我们只是读屏软件的搬运工。</p>` : "";
+  const body = `<h1 class="ptitle">${esc(page.name)}</h1>${plead}${secs || '<p class="hint">这个页面还没有内容，去后台的页面管理里加分组和条目。</p>'}`;
+  const uiOpt = isMine ? await uiOf(env, uid) : undefined;
+  const dlPages = isMine ? await dlLinksOf(env, owner, uid, userSlug) : undefined;
+  return new Response(html(body, { title: page.name, user, ui: uiOpt, dlPages }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+}
+
 let GLOBAL_DL = { name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" };
+let GLOBAL_PAGES = [];
 
 async function dlMetaOf(env, uid) {
   const out = { name: "下载", label: "读屏软件下载入口", hidden: false };
@@ -1036,12 +1155,24 @@ async function pageMySite(req, env) {
   if (req.method === "GET") {
     if (tab === "appearance") return await pageAppearance(req, env, u0, user);
     if (tab === "other") return await pageOther(req, env, u0, user);
+    if (tab === "pages") {
+      const auid = await adminUidOf(env);
+      const owner = auid && u0.id === auid ? "admin" : "u" + u0.id;
+      const body = tabsBar("pages") + await dlPagesAdmin(env, owner, u0.id, { action: "/mysite?tab=pages", pgId: Number(new URL(req.url).searchParams.get("pg") || 0) });
+      return okPage(body);
+    }
     u0.__us = await userSettings(env, u0.id);
     return okPage(mySiteForm(u0, "", SITE));
   }
   const f = await req.formData();
   const act0 = String(f.get("act") || "");
   if (act0 === "savesui") return await pageAppearance(req, env, u0, user, f);
+  if (/^(pgadd|pgupd|pgdel|dlcat_|dlitem_)/.test(act0)) {
+    const auid2 = await adminUidOf(env);
+    const owner2 = auid2 && u0.id === auid2 ? "admin" : "u" + u0.id;
+    const back = "/mysite?tab=pages&pg=" + String(f.get("page") || "");
+    return redirect(await dlPageAct(env, owner2, u0.id, f, back));
+  }
   if (act0 !== "savesite") return okPage(mySiteForm(u0, "操作无效。", SITE), 400);
 
   const fail = async (m) => { u0.__us = await userSettings(env, u0.id); return okPage(mySiteForm(u0, m, SITE), 400); };
@@ -1087,13 +1218,13 @@ async function pageMySite(req, env) {
 
 /* ---------- 后台：三标签 ---------- */
 function tabsBar(active) {
-  const items = [["basic", "/mysite", "基本设置"], ["appearance", "/mysite?tab=appearance", "外观设置"], ["other", "/mysite?tab=other", "其他设置"]];
+  const items = [["basic", "/mysite", "基本设置"], ["appearance", "/mysite?tab=appearance", "外观设置"], ["other", "/mysite?tab=other", "其他设置"], ["pages", "/mysite?tab=pages", "页面管理"]];
   return '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
 }
 
 const UI_PRESET = { green: ["#7fd1a8", "#ffd166"], mono: ["#ffffff", "#ffffff"], sky: ["#8fcaff", "#ffd666"] };
 
-function pageAppearanceForm(u0, msg) {
+function pageAppearanceForm(u0, msg, opt = {}) {
   const us = u0.__us || {};
   const t = us.ui_title_c || "", b = us.ui_btn_c || "";
   let preset = "custom";
@@ -1105,10 +1236,10 @@ function pageAppearanceForm(u0, msg) {
     pairs.map((p) => '<option value="' + p[0] + '"' + (String(v) === String(p[0]) ? " selected" : "") + ">" + p[1] + "</option>").join("") + "</select>";
   const radio = (v, txt) => '<label><input type="radio" name="preset" value="' + v + '"' + (preset === v ? " checked" : "") + "> " + txt + "</label>";
   return `${msg ? `<div class="msg ok">${esc(msg)}</div>` : ""}
-  <h2>网站设置</h2>
-  ${tabsBar("appearance")}
-  <p class="hint">这里的设置只影响你自己的专属站点，改完立即生效。</p>
-  <form class="card" method="post" action="/mysite?tab=appearance">
+  <h2>${opt.admin ? "外观设置（公共站点）" : "网站设置"}</h2>
+  ${opt.tabs || tabsBar("appearance")}
+  <p class="hint">${opt.admin ? "这里是整站的配色和字号，所有访客和子站默认都用它，改完立即生效。" : "这里的设置只影响你自己的专属站点，改完立即生效。"}</p>
+  <form class="card" method="post" action="${opt.action || "/mysite?tab=appearance"}">
     <input type="hidden" name="act" value="savesui">
     <h3>配色</h3>
     <p class="hint">先挑一个预设，或者在下面自己选颜色，取色器点一下就能取，也可以直接填色号。</p>
@@ -1125,7 +1256,7 @@ function pageAppearanceForm(u0, msg) {
     ${optSel("w", "电脑上页面最大宽度", [["", "默认 1340"], ["900", "900（窄）"], ["1340", "1340（标准）"], ["1640", "1640（宽）"]], us.ui_w || "")}
     <p><button type="submit">保存外观设置</button></p>
   </form>
-  <form class="card" method="post" action="/mysite?tab=appearance" onsubmit="return confirm('确定把外观恢复成全站默认吗？')">
+  <form class="card" method="post" action="${opt.action || "/mysite?tab=appearance"}" onsubmit="return confirm('确定把外观恢复成全站默认吗？')">
     <input type="hidden" name="act" value="savesui">
     <input type="hidden" name="reset" value="1">
     <p><button type="submit" class="dang">恢复默认外观</button></p>
@@ -1153,13 +1284,13 @@ function pageAppearanceForm(u0, msg) {
   </script>`;
 }
 
-async function pageAppearance(req, env, u0, user, form) {
+async function pageAppearance(req, env, u0, user, form, opt = {}) {
   const ok = (b, st = 200) => new Response(html(b, { title: "外观设置", user }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   const load = async () => { u0.__us = await userSettings(env, u0.id); return u0; };
   const f = form || (req.method === "GET" ? null : await req.formData());
-  if (!f) { await load(); return ok(pageAppearanceForm(u0, "")); }
+  if (!f) { await load(); return ok(pageAppearanceForm(u0, "", opt)); }
   const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
-  if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, ""), 400); }
+  if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, "", opt), 400); }
   const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w"];
   const setK = async (k, v) => {
     if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
@@ -1168,7 +1299,7 @@ async function pageAppearance(req, env, u0, user, form) {
   if (g("reset") === "1") {
     for (const k of UIK) await setK(k, "");
     await load();
-    return ok(pageAppearanceForm(u0, "外观已恢复默认。"));
+    return ok(pageAppearanceForm(u0, "外观已恢复默认。", opt));
   }
   let tc = HEX_OK(g("title_c")) ? g("title_c") : "", bc = HEX_OK(g("btn_c")) ? g("btn_c") : "";
   const preset = g("preset");
@@ -1180,16 +1311,457 @@ async function pageAppearance(req, env, u0, user, form) {
   await setK("ui_title_c", tc); await setK("ui_btn_c", bc);
   await setK("ui_font", font); await setK("ui_cm", cm); await setK("ui_cd", cd); await setK("ui_w", w);
   await load();
-  return ok(pageAppearanceForm(u0, "外观设置已保存，前台立即生效。"));
+  return ok(pageAppearanceForm(u0, "外观设置已保存，前台立即生效。", opt));
 }
 
 function pageOtherForm() {
   return `<h2>网站设置</h2>
   ${tabsBar("other")}
   <div class="card">
-    <h3>首页下载菜单</h3>
-    <p class="hint">首页页头那个下载入口，名字、读屏怎么念、里面有哪些分组和读屏软件，都在这个设置里改。</p>
-    <p><a class="btn" href="/mysite/dlmenu" data-nav="x" aria-label="打开首页下载菜单设置">首页下载菜单设置</a></p>
+    <h3>页面管理</h3>
+    <p class="hint">页头那几个入口页（下载、软件等），名字、读屏怎么念、分组和内容，都在页面管理里改。</p>
+    <p><a class="btn" href="/mysite?tab=pages" data-nav="x" aria-label="打开页面管理">去页面管理</a></p>
+  </div>`;
+}
+
+/* ---------- 页面管理（公共 / 个人通用） ---------- */
+async function syncDlSetting(env, uid, nm, lb, hd) {
+  if (!uid) return;
+  const setK = async (k, v) => {
+    if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(uid, k, v).run();
+    else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(uid, k).run();
+  };
+  await setK("dl_name", nm);
+  await setK("dl_label", lb);
+  await setK("dl_hidden", hd ? "1" : "");
+}
+
+async function dlPageAct(env, owner, uid, form, back) {
+  const act = String(form.get("act") || "");
+  const g = (k) => String(form.get(k) == null ? "" : form.get(k)).trim();
+  const num = (k) => { const n = Number(g(k)); return Number.isFinite(n) ? Math.round(n) : 0; };
+  await dlEnsure(env);
+  const pages = await dlPagesOf(env, owner, uid);
+  const firstId = pages[0] ? Number(pages[0].id) : 0;
+  if (act === "pgadd") {
+    if (pages.length >= PAGE_MAX) return back;
+    const nm = g("name").slice(0, 6) || "新页面";
+    const lb = g("label").slice(0, 30) || (nm + "入口");
+    let sl = slugClean(g("slug"));
+    if (!sl) sl = autoSlug(pages);
+    if (await env.DB.prepare("SELECT id FROM dl_pages WHERE owner=? AND slug=?").bind(owner, sl).first()) sl = autoSlug(pages);
+    const so = num("sort") || (10 + pages.length);
+    await env.DB.prepare("INSERT INTO dl_pages(owner,name,label,slug,sort,hidden) VALUES(?,?,?,?,?,?)").bind(owner, nm, lb, sl, so, g("hidden") === "1" ? 1 : 0).run();
+  } else if (act === "pgupd") {
+    const id = num("id"), nm = g("name").slice(0, 6), lb = g("label").slice(0, 30);
+    if (id && nm) {
+      let sl = slugClean(g("slug"));
+      const cur = pages.find((p) => Number(p.id) === id);
+      if (!sl) sl = (cur && cur.slug) || "page";
+      const dup = await env.DB.prepare("SELECT id FROM dl_pages WHERE owner=? AND slug=? AND id<>?").bind(owner, sl, id).first();
+      if (!dup) {
+        await env.DB.prepare("UPDATE dl_pages SET name=?,label=?,slug=?,sort=?,hidden=? WHERE id=? AND owner=?").bind(nm, lb, sl, num("sort"), g("hidden") === "1" ? 1 : 0, id, owner).run();
+        if (id === firstId) await syncDlSetting(env, uid, nm, lb, g("hidden") === "1");
+      }
+    }
+  } else if (act === "pgdel") {
+    const id = num("id");
+    const cnt = Number(((await env.DB.prepare("SELECT count(*) c FROM dl_pages WHERE owner=?").bind(owner).first()) || {}).c || 0);
+    if (id && cnt > 1) {
+      await env.DB.prepare("DELETE FROM dl_items WHERE owner=? AND page=?").bind(owner, id).run();
+      await env.DB.prepare("DELETE FROM dl_cats WHERE owner=? AND page=?").bind(owner, id).run();
+      await env.DB.prepare("DELETE FROM dl_pages WHERE id=? AND owner=?").bind(id, owner).run();
+    }
+  } else if (act === "dlcat_add") {
+    const nm = g("name").slice(0, 20), pg = num("page") || firstId;
+    if (nm && pg) await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden,page) VALUES(?,?,?,0,?)").bind(owner, nm, num("sort"), pg).run();
+  } else if (act === "dlcat_upd") {
+    const nm = g("name").slice(0, 20), pg = num("page") || firstId;
+    if (nm) await env.DB.prepare("UPDATE dl_cats SET name=?,sort=?,hidden=? WHERE id=? AND owner=? AND page=?").bind(nm, num("sort"), g("hidden") === "1" ? 1 : 0, num("id"), owner, pg).run();
+  } else if (act === "dlcat_del") {
+    const pg = num("page") || firstId;
+    if (num("id")) {
+      await env.DB.prepare("DELETE FROM dl_items WHERE owner=? AND cat=? AND page=?").bind(owner, num("id"), pg).run();
+      await env.DB.prepare("DELETE FROM dl_cats WHERE owner=? AND id=? AND page=?").bind(owner, num("id"), pg).run();
+    }
+  } else if (act === "dlitem_add") {
+    const nm = g("name").slice(0, 20), url = g("url").slice(0, 300), pg = num("page") || firstId;
+    if (nm && url && /^(https?:\/\/)/i.test(url)) {
+      await env.DB.prepare("INSERT INTO dl_items(owner,name,url,cat,sort,hidden,auto,direct,page) VALUES(?,?,?,?,?,?,?,?,?)").bind(owner, nm, url, num("cat"), num("sort"), g("hidden") === "1" ? 1 : 0, "", g("direct") === "1" ? 1 : 0, pg).run();
+    }
+  } else if (act === "dlitem_upd") {
+    const nm = g("name").slice(0, 20), url = g("url").slice(0, 300), pg = num("page") || firstId;
+    if (nm && url && /^(https?:\/\/)/i.test(url)) {
+      await env.DB.prepare("UPDATE dl_items SET name=?,url=?,cat=?,sort=?,hidden=?,direct=? WHERE id=? AND owner=? AND page=?").bind(nm, url, num("cat"), num("sort"), g("hidden") === "1" ? 1 : 0, g("direct") === "1" ? 1 : 0, num("id"), owner, pg).run();
+    }
+  } else if (act === "dlitem_del") {
+    const pg = num("page") || firstId;
+    if (num("id")) await env.DB.prepare("DELETE FROM dl_items WHERE owner=? AND id=? AND page=?").bind(owner, num("id"), pg).run();
+  }
+  return back;
+}
+
+async function dlPagesAdmin(env, owner, uid, opt = {}) {
+  const action = opt.action || "/admin?v=pages";
+  const pages = await dlPagesOf(env, owner, uid);
+  const canAdd = pages.length < PAGE_MAX;
+  const pgId = Number(opt.pgId || 0);
+  const pgRows = pages.map((p) => `<form class="card" method="post" action="${action}">
+      <input type="hidden" name="act" value="pgupd"><input type="hidden" name="id" value="${p.id}">
+      <label for="pn${p.id}">页面名称（页头按钮上显示的字，最多 6 个）</label>
+      <input id="pn${p.id}" name="name" value="${esc(p.name)}" maxlength="6" required>
+      <label for="pl${p.id}">读屏描述（读屏念出来的名字，最多 30 字）</label>
+      <input id="pl${p.id}" name="label" value="${esc(p.label || "")}" maxlength="30">
+      <label for="ps${p.id}">链接标识（英文或数字，例如 download、soft）</label>
+      <input id="ps${p.id}" name="slug" value="${esc(p.slug)}" maxlength="20" required>
+      <label for="po${p.id}">排序（数字越大越靠前）</label>
+      <input id="po${p.id}" name="sort" type="number" value="${p.sort}">
+      <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(p.hidden) ? " checked" : ""}> 隐藏页头按钮（知道链接的人还能直接打开）</label>
+      <p><a class="btn" href="${action}&pg=${p.id}" data-nav="x" aria-label="管理页面 ${esc(p.name)} 的分组和内容">管理这个页面的分组和内容</a></p>
+      <p><button type="submit">保存</button>
+      <button class="ghost" type="submit" name="act" value="pgdel" aria-label="删除页面 ${esc(p.name)}" onclick="return confirm('确定删除页面“${esc(p.name)}”吗？这个页面里的分组和条目会一起删掉。')">删除</button></p>
+    </form>`).join("<p class=\"hint\">\u3000</p>");
+  const addForm = canAdd ? `<form class="card" method="post" action="${action}">
+      <input type="hidden" name="act" value="pgadd">
+      <h3>新建页面</h3>
+      <p class="hint">建好就在页头多一个按钮，跟现在的下载按钮一样排。新建页面是空的，建完点“管理这个页面的分组和内容”去加分组和条目。</p>
+      <label for="nn">页面名称（最多 6 个）</label><input id="nn" name="name" maxlength="6" placeholder="例如 软件" required>
+      <label for="nl">读屏描述（读屏念的名字，最多 30 字）</label><input id="nl" name="label" maxlength="30" placeholder="例如 常用软件下载入口">
+      <label for="ns">链接标识（英文或数字，留空自动生成 p2、p3）</label><input id="ns" name="slug" maxlength="20" placeholder="例如 soft">
+      <label for="no">排序（数字越大越靠前，留空自动）</label><input id="no" name="sort" type="number">
+      <label class="cchk"><input type="checkbox" name="hidden" value="1"> 先隐藏，不显示在页头</label>
+      <p><button type="submit">新建页面</button></p>
+    </form>` : `<p class="hint">已经有 ${pages.length} 个页面，到上限 ${PAGE_MAX} 个了。要新建请先删掉一个。</p>`;
+  let detail = "";
+  const cur = pages.find((p) => Number(p.id) === pgId);
+  if (cur) {
+    const { cats, items } = await dlLoad(env, owner, cur.id);
+    const catOpts = (sel) => cats.map((c) => `<option value="${c.id}"${Number(sel) === Number(c.id) ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+    const catRows = cats.map((c) => `<form class="dlrow" method="post" action="${action}">
+      <input type="hidden" name="page" value="${cur.id}"><input type="hidden" name="id" value="${c.id}">
+      <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
+      <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越大越靠前">
+      <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
+      <button name="act" value="dlcat_upd">保存</button>
+      <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的条目会一起删掉。')">删除</button>
+    </form>`).join("") || '<p class="hint">这个页面还没有分组，先新增一个。</p>';
+    const itemRows = items.map((it) => `<form class="dlrow" method="post" action="${action}">
+      <input type="hidden" name="page" value="${cur.id}"><input type="hidden" name="id" value="${it.id}">
+      <input name="name" value="${esc(it.name)}" aria-label="条目名称" maxlength="20" required>
+      <input name="url" value="${esc(it.url)}" aria-label="下载网址" maxlength="300">
+      <select name="cat" aria-label="所属分组">${catOpts(it.cat)}</select>
+      <input name="sort" type="number" value="${it.sort}" aria-label="排序，数字越大越靠前">
+      <label class="cchk"><input type="checkbox" name="direct" value="1"${Number(it.direct) ? " checked" : ""}> 直接下载</label>
+      <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(it.hidden) ? " checked" : ""}> 隐藏</label>
+      <button name="act" value="dlitem_upd">保存</button>
+      <button name="act" value="dlitem_del" class="dang" onclick="return confirm('确定删除“${esc(it.name)}”吗？')">删除</button>
+    </form>`).join("") || '<p class="hint">这个页面还没有条目，先新增一条。</p>';
+    detail = `<h2>页面「${esc(cur.name)}」的分组管理</h2>
+    <p class="hint">排序数字越大越靠前。</p>
+    ${catRows}
+    <form class="dlrow" method="post" action="${action}">
+      <input type="hidden" name="act" value="dlcat_add"><input type="hidden" name="page" value="${cur.id}">
+      <input name="name" placeholder="新分组名称" aria-label="新分组名称" maxlength="20" required>
+      <input name="sort" type="number" value="0" aria-label="新分组排序">
+      <button type="submit">新增分组</button>
+    </form>
+    <h2>页面「${esc(cur.name)}」的内容管理</h2>
+    <p class="hint">一条就是页面上的一个格子。排序数字越大越靠前。</p>
+    ${itemRows}
+    <form class="dlrow" method="post" action="${action}">
+      <input type="hidden" name="act" value="dlitem_add"><input type="hidden" name="page" value="${cur.id}">
+      <input name="name" placeholder="名称，例如 NVDA" aria-label="新条目名称" maxlength="20" required>
+      <input name="url" placeholder="下载网址" aria-label="新条目下载网址" maxlength="300" required>
+      <select name="cat" aria-label="新条目所属分组">${catOpts(cats.length ? cats[0].id : 0)}</select>
+      <input name="sort" type="number" value="0" aria-label="新条目排序">
+      <label class="cchk"><input type="checkbox" name="direct" value="1" checked> 直接下载</label>
+      <button type="submit">添加</button>
+    </form>`;
+  }
+  return `<h2>页面管理（${pages.length}/${PAGE_MAX}）</h2>
+  <p class="hint">这里是页头那几个入口页。最多 ${PAGE_MAX} 个，${canAdd ? "还能新建 " + (PAGE_MAX - pages.length) + " 个。" : "已经到上限。"}第一个是原来的下载页，链接 /download，内容都在。</p>
+  ${pgRows}
+  ${addForm}
+  ${detail}`;
+}
+
+/* ---------- 其他设置：站点体检 / 备份恢复 / 站点迁移 ---------- */
+async function healthEnsure(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS health(id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, name TEXT, fails INTEGER DEFAULT 0, last INTEGER DEFAULT 0, status TEXT DEFAULT 'ok', checked INTEGER DEFAULT 0)").run();
+}
+
+async function healthPost(env, u, name, okFlag) {
+  const ex = await env.DB.prepare("SELECT id,fails FROM health WHERE url=?").bind(u).first();
+  const nowT = Date.now();
+  if (okFlag) {
+    if (ex) await env.DB.prepare("UPDATE health SET fails=0,status='ok',last=?,checked=?,name=? WHERE id=?").bind(nowT, nowT, name, ex.id).run();
+    else await env.DB.prepare("INSERT INTO health(url,name,fails,last,status,checked) VALUES(?,?,0,?, 'ok',?)").bind(u, name, nowT, nowT).run();
+  } else {
+    const f = (ex ? Number(ex.fails) : 0) + 1;
+    const st = f >= 3 ? "dead" : "suspect";
+    if (ex) await env.DB.prepare("UPDATE health SET fails=?,status=?,last=?,checked=?,name=? WHERE id=?").bind(f, st, nowT, nowT, name, ex.id).run();
+    else await env.DB.prepare("INSERT INTO health(url,name,fails,last,status,checked) VALUES(?,?,?,?,?,?)").bind(u, name, f, nowT, st, nowT).run();
+  }
+}
+
+async function healthTest(u) {
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 9000);
+    const r = await fetch(u, { method: "GET", redirect: "follow", signal: ctl.signal, headers: { "user-agent": "Mozilla/5.0 (compatible; nav-health/1.0)" } });
+    clearTimeout(t);
+    return r.status < 500;
+  } catch (e) { return false; }
+}
+
+async function healthTargets(env, scope, val) {
+  const out = [];
+  if (scope === "item") {
+    const it = await env.DB.prepare("SELECT name,url FROM dl_items WHERE id=? AND owner='admin'").bind(Number(val || 0)).first();
+    if (it && it.url) out.push(it);
+    return out;
+  }
+  if (scope === "cat") {
+    const rows = (await env.DB.prepare("SELECT name,url FROM dl_items WHERE owner='admin' AND cat=?").bind(Number(val || 0)).all()).results || [];
+    for (const r of rows) if (r.url) out.push(r);
+    return out;
+  }
+  const sites = (await env.DB.prepare("SELECT name,url FROM sites WHERE visible=1").all()).results || [];
+  for (const s of sites) if (s.url) out.push(s);
+  const items = (await env.DB.prepare("SELECT name,url FROM dl_items WHERE owner='admin'").all()).results || [];
+  for (const i of items) if (i.url) out.push(i);
+  return out;
+}
+
+async function healthRun(env, scope, val) {
+  await healthEnsure(env);
+  const list = await healthTargets(env, scope, val);
+  let n = 0, bad = 0;
+  for (const t of list) {
+    const ok = await healthTest(t.url);
+    await healthPost(env, t.url, t.name, ok);
+    n++; if (!ok) bad++;
+  }
+  return { n, bad };
+}
+
+async function healthRetry(env) {
+  await healthEnsure(env);
+  const rows = (await env.DB.prepare("SELECT url,name FROM health WHERE status='suspect' LIMIT 40").all()).results || [];
+  for (const r of rows) {
+    const ok = await healthTest(r.url);
+    await healthPost(env, r.url, r.name, ok);
+  }
+}
+
+/* 备份包 */
+async function packAll(env) {
+  const q = async (s) => (await env.DB.prepare(s).all()).results || [];
+  return {
+    v: 1, at: nowCN(),
+    sites: await q("SELECT * FROM sites"),
+    groups: await q("SELECT * FROM groups"),
+    users: await q("SELECT * FROM users"),
+    dl_pages: await q("SELECT * FROM dl_pages"),
+    dl_cats: await q("SELECT * FROM dl_cats"),
+    dl_items: await q("SELECT * FROM dl_items"),
+    user_settings: await q("SELECT * FROM user_settings"),
+    user_private: await q("SELECT * FROM user_private"),
+    user_cats: await q("SELECT * FROM user_cats"),
+    settings: await q("SELECT * FROM settings"),
+  };
+}
+
+async function backupNow(env) {
+  const api = await env.NAVKV.get("img:api");
+  if (!api) return { err: "图床上传地址没配置，先让管理员写进 KV 的 img:api。" };
+  const data = await packAll(env);
+  const nm = "nav-backup-" + today().replace(/-/g, "") + ".json";
+  const body = new FormData();
+  body.append("file", new Blob([JSON.stringify(data)], { type: "application/json" }), nm);
+  const r = await fetch(api, { method: "POST", body });
+  if (!r.ok) return { err: "上传图床失败，状态 " + r.status };
+  const j = await r.json().catch(() => null);
+  const src = j && Array.isArray(j) && j[0] && j[0].src ? j[0].src : "";
+  if (!src) return { err: "图床没返回文件地址。" };
+  const full = src.startsWith("http") ? src : "https://img.jilong.de5.net" + src;
+  await env.NAVKV.put("bk:last", JSON.stringify({ url: full, at: nowCN(), size: JSON.stringify(data).length }));
+  await env.NAVKV.put("bk:auto", JSON.stringify({ url: full, at: nowCN() }));
+  return { url: full };
+}
+
+async function restorePack(env, addr, mode) {
+  const r = await fetch(addr);
+  if (!r.ok) return "备份地址打不开，状态 " + r.status;
+  const d = await r.json().catch(() => null);
+  if (!d || !d.v) return "这不是本站的备份文件。";
+  let skipped = 0, firstErr = "";
+  const ins = async (table, rows) => {
+    for (const row of rows || []) {
+      const keys = Object.keys(row).filter((k) => row[k] !== undefined && !k.startsWith("__"));
+      const vals = keys.map((k) => row[k]);
+      const ph = keys.map(() => "?").join(",");
+      try {
+        await env.DB.prepare(`INSERT OR REPLACE INTO ${table}(${keys.join(",")}) VALUES(${ph})`).bind(...vals).run();
+      } catch (e) {
+        skipped++;
+        if (!firstErr) firstErr = table + ": " + ((e && e.message) || String(e));
+      }
+    }
+  };
+  if (mode === "overwrite") {
+    for (const t of ["sites", "groups", "dl_pages", "dl_cats", "dl_items", "user_private", "user_cats", "user_settings", "settings"]) {
+      await env.DB.prepare(`DELETE FROM ${t}`).run();
+    }
+    for (const t of ["sites", "groups", "dl_pages", "dl_cats", "dl_items", "user_private", "user_cats", "user_settings", "settings"]) {
+      const rows = d[t] || [];
+      if (!rows.length) continue;
+      await ins(t, rows);
+    }
+  } else {
+    for (const t of ["sites", "groups", "dl_pages", "dl_cats", "dl_items", "user_settings", "settings", "user_private", "user_cats"]) {
+      const rows = d[t] || [];
+      if (!rows.length) continue;
+      await ins(t, rows);
+    }
+  }
+  await loadSettings(env);
+  await env.DB.prepare("DELETE FROM health").run().catch(() => null);
+  return "导入完成，共 " + (d.sites ? d.sites.length : 0) + " 个站点、备份时间 " + (d.at || "未知") + "。" + (skipped ? "（有 " + skipped + " 行跳过：" + firstErr + "）" : "");
+}
+
+/* 子站复制 / 单页面搬 */
+async function copyDlOwner(env, fromOwner, toOwner) {
+  await dlEnsure(env);
+  const pages = (await env.DB.prepare("SELECT * FROM dl_pages WHERE owner=? ORDER BY sort DESC,id").bind(fromOwner).all()).results || [];
+  for (const p of pages) {
+    const r = await env.DB.prepare("INSERT INTO dl_pages(owner,name,label,slug,sort,hidden) VALUES(?,?,?,?,?,?)").bind(toOwner, p.name, p.label, p.slug, p.sort, p.hidden).run();
+    const np = (r.meta && r.meta.last_row_id) || 0;
+    const cats = (await env.DB.prepare("SELECT * FROM dl_cats WHERE owner=? AND page=?").bind(fromOwner, p.id).all()).results || [];
+    const map = {};
+    for (const c of cats) {
+      const cr = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden,page) VALUES(?,?,?,?,?)").bind(toOwner, c.name, c.sort, c.hidden, np).run();
+      map[c.id] = (cr.meta && cr.meta.last_row_id) || 0;
+    }
+    const items = (await env.DB.prepare("SELECT * FROM dl_items WHERE owner=? AND page=?").bind(fromOwner, p.id).all()).results || [];
+    for (const it of items) {
+      await env.DB.prepare("INSERT INTO dl_items(owner,name,url,cat,sort,hidden,auto,direct,page) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(toOwner, it.name, it.url, map[it.cat] || 0, it.sort, it.hidden, it.auto, it.direct, np).run();
+    }
+  }
+  const priv = (await env.DB.prepare("SELECT * FROM user_private WHERE user_id=?").bind(Number(String(fromOwner).replace('u', ''))).all()).results || [];
+  return pages.length;
+}
+
+async function copyDlPage(env, fromOwner, pageId, toOwner) {
+  await dlEnsure(env);
+  const p = await env.DB.prepare("SELECT * FROM dl_pages WHERE id=? AND owner=?").bind(pageId, fromOwner).first();
+  if (!p) return "源页面不存在。";
+  const existing = (await env.DB.prepare("SELECT count(*) c FROM dl_pages WHERE owner=?").bind(toOwner).first()).c;
+  if (Number(existing) >= PAGE_MAX) return "目标已经到 3 个页面上限了。";
+  const pages = (await env.DB.prepare("SELECT slug FROM dl_pages WHERE owner=?").bind(toOwner).all()).results || [];
+  let slug = p.slug;
+  if (pages.some((x) => x.slug === slug)) slug = autoSlug(pages.map((x) => ({ slug: x.slug })));
+  const r = await env.DB.prepare("INSERT INTO dl_pages(owner,name,label,slug,sort,hidden) VALUES(?,?,?,?,?,?)").bind(toOwner, p.name, p.label, slug, p.sort, 1).run();
+  const np = (r.meta && r.meta.last_row_id) || 0;
+  const cats = (await env.DB.prepare("SELECT * FROM dl_cats WHERE owner=? AND page=?").bind(fromOwner, pageId).all()).results || [];
+  const map = {};
+  for (const c of cats) {
+    const cr = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden,page) VALUES(?,?,?,?,?)").bind(toOwner, c.name, c.sort, c.hidden, np).run();
+    map[c.id] = (cr.meta && cr.meta.last_row_id) || 0;
+  }
+  const items = (await env.DB.prepare("SELECT * FROM dl_items WHERE owner=? AND page=?").bind(fromOwner, pageId).all()).results || [];
+  let n = 0;
+  for (const it of items) {
+    await env.DB.prepare("INSERT INTO dl_items(owner,name,url,cat,sort,hidden,auto,direct,page) VALUES(?,?,?,?,?,?,?,?,?)")
+      .bind(toOwner, it.name, it.url, map[it.cat] || 0, it.sort, it.hidden, it.auto, it.direct, np).run();
+    n++;
+  }
+  return `复制完成，页面「${p.name}」带 ${cats.length} 个分组、${n} 条内容。`;
+}
+
+async function pageOtherAdmin(env, url) {
+  await healthEnsure(env);
+  await dlEnsure(env);
+  const dead = ((await env.DB.prepare("SELECT count(*) c FROM health WHERE status='dead'").first()) || {}).c || 0;
+  const suspect = ((await env.DB.prepare("SELECT count(*) c FROM health WHERE status='suspect'").first()) || {}).c || 0;
+  const lastBk = await env.NAVKV.get("bk:last");
+  let bk = null;
+  try { bk = lastBk ? JSON.parse(lastBk) : null; } catch (e) {}
+  const cats = (await env.DB.prepare("SELECT id,name FROM dl_cats WHERE owner='admin' ORDER BY sort DESC").all()).results || [];
+  const items = (await env.DB.prepare("SELECT id,name FROM dl_items WHERE owner='admin' ORDER BY sort DESC").all()).results || [];
+  const users = (await env.DB.prepare("SELECT id,username,slug FROM users ORDER BY id").all()).results || [];
+  const msg = url.searchParams.get("msg") || "";
+  const bad = (await env.DB.prepare("SELECT name,url,fails,status,last FROM health WHERE status<>'ok' ORDER BY fails DESC,last DESC LIMIT 60").all()).results || [];
+  const catOpt = (sel) => cats.map((c) => `<option value="${c.id}"${Number(sel) === Number(c.id) ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+  const itemOpt = items.map((i) => `<option value="${i.id}">${esc(i.name)}</option>`).join("");
+  const userOpt = users.map((u) => `<option value="${u.id}">${esc(u.username)}</option>`).join("");
+  const badRows = bad.map((b) => `<form class="dlrow" method="post" action="/admin?v=other">
+      <input type="hidden" name="act" value="h_fix"><input type="hidden" name="id" value="${b.id || 0}">
+      <input type="hidden" name="oldurl" value="${esc(b.url)}">
+      <input name="name" value="${esc(b.name)}" aria-label="站名" maxlength="20">
+      <input name="url" value="${esc(b.url)}" aria-label="网址" maxlength="300">
+      <span class="hint">${Number(b.fails)} 次失败 · ${esc(String(b.last || "").slice(0, 0))}${esc(b.status === "dead" ? "已失效" : "存疑")}</span>
+      <button name="act" value="h_save" type="submit">改链接</button>
+      <button class="ghost" name="act" value="h_del" type="submit" onclick="return confirm('确定删除这条吗？')">删除</button>
+    </form>`).join("") || '<p class="hint">没有失效或存疑的站点。</p>';
+  return `${msg ? `<div class="msg ok">${esc(msg)}</div>` : ""}
+  <h2>其他设置</h2>
+
+  <div class="card">
+    <h3>站点体检</h3>
+    <p class="hint">每月自动跑一次全站体检；打不开的站会每 6 小时再试，累计 3 次打不开才标记失效。前台不会标，只有这里能看到。</p>
+    <p class="hint">现在：失效 ${dead} 个，存疑 ${suspect} 个（等重试）。</p>
+    <form class="dlrow" method="post" action="/admin?v=other">
+      <input type="hidden" name="act" value="h_run_all">
+      <button type="submit">立即全站体检</button>
+    </form>
+    <form class="dlrow" method="post" action="/admin?v=other">
+      <input type="hidden" name="act" value="h_run_cat">
+      <select name="cat" aria-label="按分组体检">${catOpt(cats.length ? cats[0].id : 0)}</select>
+      <button type="submit">体检这个分组</button>
+    </form>
+    <form class="dlrow" method="post" action="/admin?v=other">
+      <input type="hidden" name="act" value="h_run_item">
+      <select name="item" aria-label="单独体检一条">${itemOpt}</select>
+      <button type="submit">单独体检这一条</button>
+    </form>
+    <h3>失效和存疑的（${bad.length}）</h3>
+    ${badRows}
+  </div>
+
+  <div class="card">
+    <h3>备份恢复</h3>
+    <p class="hint">备份包只存在图床（R2）。手动点一次就传一份；另外每 3 个月自动一份，只保留最新一份。备份里包含注册用户，别外传。</p>
+    ${bk ? `<p class="hint">最近一次备份：<a href="${esc(bk.url)}" target="_blank" rel="noopener">${esc(bk.url)}</a><br>时间 ${esc(bk.at || "")}</p>` : '<p class="hint">还没有备份记录。</p>'}
+    <p><a class="btn" href="/admin?v=other&bk=1" data-nav="x">立即备份一份</a></p>
+    <form class="card" method="post" action="/admin?v=other">
+      <input type="hidden" name="act" value="bk_restore">
+      <label for="bk_url">从备份地址恢复（填图床上的备份文件链接）</label>
+      <input id="bk_url" name="addr" maxlength="300" placeholder="https://img.jilong.de5.net/file/nav-backup-20261222.json">
+      <label for="bk_mode">导入方式</label>
+      <select id="bk_mode" name="mode"><option value="merge">合并（保留现有，冲突以备份为准）</option><option value="overwrite">覆盖（先清空现有再导入）</option></select>
+      <p><button type="submit" onclick="return confirm('确定按选的方式导入吗？覆盖会把现有数据清空。')">开始恢复</button></p>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>站点迁移</h3>
+    <p class="hint">规则：子站的一切操作都不碰主站。搬家就是拿上面的备份地址，到新站的后台点“开始恢复”。</p>
+    <h4>子站复制（源子站 → 目标子站）</h4>
+    <form class="dlrow" method="post" action="/admin?v=other">
+      <input type="hidden" name="act" value="mg_copyuser">
+      <label class="cchk">从<select name="from" aria-label="源子站">${userOpt}</select></label>
+      <label class="cchk">到<select name="to" aria-label="目标子站">${userOpt}</select></label>
+      <button type="submit" onclick="return confirm('确定把源子站的下载页复制到目标子站吗？源站保持不变。')">复制过去</button>
+    </form>
+    <h4>单页面搬（主站给子站，或子站之间）</h4>
+    <form class="dlrow" method="post" action="/admin?v=other">
+      <input type="hidden" name="act" value="mg_copypage">
+      <label class="cchk">源页面<select name="page" aria-label="源页面">${(await dlPagesOf(env, "admin", await adminUidOf(env))).map((p) => `<option value="${p.id}">主站 · ${esc(p.name)}</option>`).join("")}</select></label>
+      <label class="cchk">给<select name="to" aria-label="目标子站">${userOpt}</select></label>
+      <button type="submit" onclick="return confirm('确定复制这个页面吗？加在目标子站的页面里，先设为隐藏，你可以去页面管理里打开。')">复制页面</button>
+    </form>
   </div>`;
 }
 
@@ -2007,6 +2579,50 @@ async function pageAdmin(req, env, url) {
           }
         }
       }
+    } else if (act === "savesui") {
+      let au = await env.DB.prepare("SELECT * FROM users WHERE username='jilong1991'").first();
+      if (!au) au = await env.DB.prepare("SELECT * FROM users ORDER BY id LIMIT 1").first();
+      if (au) return await pageAppearance(req, env, au, null, form, { admin: true, action: "/admin", tabs: "" });
+    } else if (/^(pgadd|pgupd|pgdel|dlcat_|dlitem_)/.test(act)) {
+      const auid2 = await adminUidOf(env);
+      const back = "/admin?v=pages&pg=" + String(form.get("page") || "");
+      return redirect(await dlPageAct(env, "admin", auid2, form, back));
+    } else if (act === "h_run_all" || act === "h_run_cat" || act === "h_run_item") {
+      const scope = act === "h_run_all" ? "all" : (act === "h_run_cat" ? "cat" : "item");
+      const val = scope === "cat" ? form.get("cat") : (scope === "item" ? form.get("item") : 0);
+      const hr = await healthRun(env, scope, val);
+      return redirect("/admin?v=other&msg=" + encodeURIComponent("体检完成：测了 " + hr.n + " 条，打不开 " + hr.bad + " 条。"));
+    } else if (act === "h_save") {
+      const nu = String(form.get("url") || "").trim(), nn = String(form.get("name") || "").trim().slice(0, 20), ou = String(form.get("oldurl") || "").trim();
+      if (nu && ou) {
+        await env.DB.prepare("UPDATE sites SET url=?,name=? WHERE url=?").bind(nu, nn, ou).run();
+        await env.DB.prepare("UPDATE dl_items SET url=?,name=? WHERE url=?").bind(nu, nn, ou).run();
+        await env.DB.prepare("UPDATE health SET url=?,name=?,fails=0,status='ok' WHERE url=?").bind(nu, nn, ou).run();
+      }
+      return redirect("/admin?v=other&msg=" + encodeURIComponent("链接已更新，失效标记清掉了。"));
+    } else if (act === "h_del") {
+      const ou = String(form.get("oldurl") || "").trim();
+      if (ou) {
+        await env.DB.prepare("DELETE FROM sites WHERE url=?").bind(ou).run();
+        await env.DB.prepare("DELETE FROM dl_items WHERE url=? AND owner='admin'").bind(ou).run();
+        await env.DB.prepare("DELETE FROM health WHERE url=?").bind(ou).run();
+      }
+      return redirect("/admin?v=other&msg=" + encodeURIComponent("已删除这个失效站点。"));
+    } else if (act === "bk_restore") {
+      const addr = String(form.get("addr") || "").trim();
+      const mode = String(form.get("mode") || "merge") === "overwrite" ? "overwrite" : "merge";
+      let r = "没填备份地址。";
+      if (addr) { try { r = await restorePack(env, addr, mode); } catch (e) { r = "恢复失败：" + ((e && e.message) || String(e)); } }
+      return redirect("/admin?v=other&msg=" + encodeURIComponent(r));
+    } else if (act === "mg_copyuser") {
+      const from = "u" + Number(form.get("from") || 0), to = "u" + Number(form.get("to") || 0);
+      let r = "源和目标不能是同一个子站。";
+      if (from !== to) { const n = await copyDlOwner(env, from, to); r = "复制完成，共 " + n + " 个页面。"; }
+      return redirect("/admin?v=other&msg=" + encodeURIComponent(r));
+    } else if (act === "mg_copypage") {
+      const pid = Number(form.get("page") || 0), to = "u" + Number(form.get("to") || 0);
+      const r = pid ? await copyDlPage(env, "admin", pid, to) : "没选源页面。";
+      return redirect("/admin?v=other&msg=" + encodeURIComponent(r));
     } else if (act === "savesettings") {
       for (const k of ["site_name", "site_icon", "icp", "footer_html", "mail_url", "wechat_url", "qq_num", "douyin_url", "douyin_text", "github_url", "contact_line", "copyright", "quotes"]) {
         const v = String(form.get(k) || "").trim();
@@ -2019,6 +2635,11 @@ async function pageAdmin(req, env, url) {
     return redirect("/admin");
   }
 
+  if (url.searchParams.get("bk") === "1") {
+    const r = await backupNow(env);
+    return redirect("/admin?v=other&msg=" + encodeURIComponent(r.err ? r.err : ("备份成功：" + r.url)));
+  }
+
   // 页面
   const view = url.searchParams.get("v") || "home";
   const stats = {
@@ -2029,13 +2650,15 @@ async function pageAdmin(req, env, url) {
   };
   const top = (await env.DB.prepare("SELECT name,clicks FROM sites ORDER BY clicks DESC LIMIT 10").all()).results || [];
   const pend = (await env.DB.prepare("SELECT * FROM moderation WHERE status='pending' ORDER BY id DESC").all()).results || [];
+  let deadCnt = 0;
+  try { await healthEnsure(env); deadCnt = Number(((await env.DB.prepare("SELECT count(*) c FROM health WHERE status='dead'").first()) || {}).c || 0); } catch (e) {}
 
   await ensureGroups(env);
   const gs = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort DESC, name").all()).results || [];
   const catOpts = (sel) => gs.map((g) => `<option value="${esc(g.name)}"${esc(g.name) === sel ? " selected" : ""}>${esc(g.name)}</option>`).join("");
   const cur = url.searchParams.get("v") || "home";
   const nv = (v, label) => `<a href="/admin?v=${v}" data-nav="x"${cur === v ? ' aria-current="true"' : ""}>${label}</a>`;
-  const navBar = `<nav class="adminnav" aria-label="后台分区">${nv("home", "网站概要")}${nv("settings", "站点设置")}${nv("sites", "内容管理")}${nv("cats", "分组管理")}${nv("users", "用户管理")}${nv("mod", "提站审核（" + pend.length + "）")}</nav>`;
+  const navBar = `<nav class="adminnav" aria-label="后台分区">${nv("home", "网站概要")}${nv("settings", "站点设置")}${nv("appearance", "外观设置")}${nv("other", "其他设置")}${nv("pages", "页面管理")}${nv("sites", "内容管理")}${nv("cats", "分组管理")}${nv("users", "用户管理")}${nv("mod", "提站审核（" + pend.length + "）")}</nav>`;
   const welcome = url.searchParams.get("welcome") === "1" ? `<div class="msg ok">登录成功 · 当前时间 ${nowCN()}</div>` : "";
   let body = navBar + welcome + `<div class="msg ok">后台已登录</div>
   <h2>网站概要</h2>
@@ -2044,6 +2667,7 @@ async function pageAdmin(req, env, url) {
     <tr><th>今天新注册</th><td>${stats.todayReg}</td></tr>
     <tr><th>今天访问次数</th><td>${stats.visits}</td></tr>
     <tr><th>今天注册失败次数</th><td>${stats.fail}</td></tr>
+    <tr><th>失效站点</th><td><a href="/admin?v=other" data-nav="x">${deadCnt} 个（去其他设置里处理）</a></td></tr>
   </tbody></table>
   <h3>站点点击排行</h3>
   <table><thead><tr><th>站名</th><th>点击</th></tr></thead><tbody>
@@ -2051,7 +2675,15 @@ async function pageAdmin(req, env, url) {
   </tbody></table>`;
 
 
-  if (view === "settings") {
+  if (view === "appearance") {
+    let au0 = await env.DB.prepare("SELECT * FROM users WHERE username='jilong1991'").first();
+    if (!au0) au0 = await env.DB.prepare("SELECT * FROM users ORDER BY id LIMIT 1").first();
+    if (au0) { au0.__us = await userSettings(env, au0.id); body = navBar + pageAppearanceForm(au0, "", { admin: true, action: "/admin", tabs: "" }); }
+  } else if (view === "pages") {
+    body = navBar + await dlPagesAdmin(env, "admin", await adminUidOf(env), { action: "/admin?v=pages", pgId: Number(url.searchParams.get("pg") || 0) });
+  } else if (view === "other") {
+    body = navBar + await pageOtherAdmin(env, url);
+  } else if (view === "settings") {
     body = navBar + `<h2>站点设置</h2>
     <p class="hint">下面的内容全部改完，点页面最下方的保存按钮，前台立即生效。留空则该项不显示。</p>
     <form class="card" method="post" action="/admin">
