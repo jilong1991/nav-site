@@ -287,8 +287,8 @@ function html(body, opts = {}) {
   const mailHref = S.mail_url ? (/^mailto:/i.test(S.mail_url) ? S.mail_url : "mailto:" + S.mail_url) : "";
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
   const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" aria-label="进入后台管理">后台</a>` : "";
-  const setLink = user ? `<a href="/settings" aria-label="用户设置">用户设置</a>` : "";
-  const loginLink = (user || admin) ? `<a href="/logout" aria-label="退出登录">退出</a>` : `<a href="/login" aria-label="登录">登录</a>`;
+  const setLink = user ? `<a href="/settings" aria-label="用户设置">用户</a>` : "";
+  const loginLink = (user || admin) ? "" : `<a href="/login" aria-label="登录">登录</a>`;
   const navRow = admin
     ? `<a href="/" aria-label="切换到前台网站">切换前台</a>`
     : (user
@@ -1926,7 +1926,12 @@ function settingsForm(u, msg = "") {
     <label for="u_csv">导入方式二：也可以把内容粘进来（列顺序：类型,站名,分组,说明,网址,排序）</label>
     <textarea id="u_csv" name="csv" rows="6"></textarea>
     <p><button type="submit">开始导入</button></p>
-  </form>`;
+  </form>
+  <div class="card">
+    <h3>退出登录</h3>
+    <p class="hint">退出后要重新登录才能编辑你的站点。</p>
+    <p><a class="btn ghost" href="/logout" data-nav="x" aria-label="退出登录">退出登录</a></p>
+  </div>`;
 }
 
 async function pageSettings(req, env) {
