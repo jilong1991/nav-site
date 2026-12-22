@@ -1889,6 +1889,10 @@ function settingsForm(u, msg = "") {
   <h2>用户设置</h2>
   ${topTabs("user")}
   <div class="card">
+    <h3>退出登录</h3>
+    <p><a class="btn" href="/logout" data-nav="x" aria-label="退出登录">退出登录</a></p>
+  </div>
+  <div class="card">
     <h3>我的专属站点</h3>
     <p class="hint">链接：<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
     <p class="hint">站名、标识、图标、页脚这些，都在“网站设置”里改。</p>
@@ -1933,11 +1937,7 @@ function settingsForm(u, msg = "") {
     <textarea id="u_csv" name="csv" rows="6"></textarea>
     <p><button type="submit">开始导入</button></p>
   </form>
-  <div class="card">
-    <h3>退出登录</h3>
-    <p class="hint">退出后要重新登录才能编辑你的站点。</p>
-    <p><a class="btn ghost" href="/logout" data-nav="x" aria-label="退出登录">退出登录</a></p>
-  </div>`;
+`;
 }
 
 async function pageSettings(req, env) {
