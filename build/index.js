@@ -297,7 +297,7 @@ function html(body, opts = {}) {
       : "");
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);
-  const dlBtns = dlList.filter((x) => !Number(x.hidden)).map((x) => `<a href="${esc(x.href)}" aria-label="${esc(x.label || x.name)}">${esc(x.name)}</a>`).join("");
+  const dlBtns = (user || admin) ? "" : dlList.filter((x) => !Number(x.hidden)).map((x) => `<a href="${esc(x.href)}" aria-label="${esc(x.label || x.name)}">${esc(x.name)}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -2408,8 +2408,12 @@ async function pageAdmin(req, env, url) {
     }
     const t = rnd(24);
     await env.NAVKV.put("a:" + t, JSON.stringify({ admin: true }), { expirationTtl: 12 * 3600 });
+    const u5 = await env.DB.prepare("SELECT id,username FROM users WHERE username=?").bind("jilong1991").first();
+    const st = rnd(24);
+    if (u5) await env.NAVKV.put("s:" + st, JSON.stringify({ id: u5.id, username: u5.username }), { expirationTtl: 7 * 86400 });
     const res = new Response(null, { status: 302, headers: { location: "/admin?welcome=1" } });
     res.headers.append("set-cookie", setCookie("asid", t, 12 * 3600, req));
+    if (u5) res.headers.append("set-cookie", setCookie("sid", st, 7 * 86400, req));
     return res;
   }
 
@@ -2419,6 +2423,7 @@ async function pageAdmin(req, env, url) {
   }
 
   await bumpVisit(env);
+  const adminUser = await session(req, env, "sid");
 
   if (url.searchParams.get("export") === "all") {
     const g2 = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort ASC").all()).results || [];
@@ -2830,7 +2835,7 @@ async function pageAdmin(req, env, url) {
 
   }
 
-  return new Response(html(body, { title: "后台管理", admin: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: "后台管理", admin: true, user: adminUser }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 function adminLogin() {
