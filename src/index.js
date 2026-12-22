@@ -424,7 +424,7 @@ ${S.icp ? `<p class="footer-icp"><a href="https://beian.miit.gov.cn/" target="_b
 
 /* ---------- 数据 ---------- */
 async function allSites(env) {
-  const r = await env.DB.prepare("SELECT id,name,url,cat,desc,sort,clicks FROM sites WHERE visible=1 ORDER BY sort DESC,id").all();
+  const r = await env.DB.prepare("SELECT id,name,url,cat,desc,sort,clicks FROM sites WHERE visible=1 ORDER BY sort ASC,id").all();
   return r.results || [];
 }
 async function hiddenSet(env, uid) {
@@ -450,18 +450,14 @@ function groupByCat(sites, order, rename) {
     map.get(s.cat).push(s);
   });
   const first = new Map();
-  sites.forEach((s) => { const cur = first.get(s.cat); if (cur == null || s.sort > cur) first.set(s.cat, s.sort); });
+  sites.forEach((s) => { const cur = first.get(s.cat); if (cur == null || s.sort < cur) first.set(s.cat, s.sort); });
   const cats = [...map.keys()].sort((a, b) => {
     const sa = order[a] != null ? order[a] : (first.has(a) ? first.get(a) : 9999);
     const sb = order[b] != null ? order[b] : (first.has(b) ? first.get(b) : 9999);
-    if (sa !== sb) return sb - sa;
+    if (sa !== sb) return sa - sb;
     return a.localeCompare(b, "zh");
   });
-  return cats.map((c) => ({ cat: c, label: (rename && rename[c]) ? rename[c] : c, items: (map.get(c) || []).slice().sort((x, y) => {
-    var bx = (x.name === '百度盲人吧') ? 1 : 0, by = (y.name === '百度盲人吧') ? 1 : 0;
-    if (bx !== by) return bx - by;
-    return y.sort - x.sort || x.id - y.id;
-  }) }));
+  return cats.map((c) => ({ cat: c, label: (rename && rename[c]) ? rename[c] : c, items: (map.get(c) || []).slice().sort((x, y) => x.sort - y.sort || x.id - y.id) }));
 }
 
 function renderGroups(groups, opts = {}) {
@@ -536,7 +532,9 @@ async function pageHome(req, env) {
   const user = await session(req, env, "sid");
   await bumpVisit(env);
   const sites = await allSites(env);
-  const groups = groupByCat(sites, {});
+  const gsRows = (await env.DB.prepare("SELECT name,sort FROM groups").all()).results || [];
+  const gOrder = {}; gsRows.forEach((g) => { gOrder[g.name] = g.sort; });
+  const groups = groupByCat(sites, gOrder);
   const body = `
     ${searchUI("", "搜站名")}
     <div id="all">${renderGroups(groups)}</div>
@@ -679,8 +677,8 @@ async function dlLoad(env, owner, pageId) {
     pageId = pages[0] ? pages[0].id : 1;
   }
   const q = async () => ([
-    (await env.DB.prepare("SELECT id,name,sort,hidden FROM dl_cats WHERE owner=? AND page=? ORDER BY sort DESC,id").bind(owner, pageId).all()).results || [],
-    (await env.DB.prepare("SELECT id,name,url,cat,sort,hidden,auto,direct FROM dl_items WHERE owner=? AND page=? ORDER BY sort DESC,id").bind(owner, pageId).all()).results || [],
+    (await env.DB.prepare("SELECT id,name,sort,hidden FROM dl_cats WHERE owner=? AND page=? ORDER BY sort ASC,id").bind(owner, pageId).all()).results || [],
+    (await env.DB.prepare("SELECT id,name,url,cat,sort,hidden,auto,direct FROM dl_items WHERE owner=? AND page=? ORDER BY sort ASC,id").bind(owner, pageId).all()).results || [],
   ]);
   let [cats, items] = await q();
   const total = (await env.DB.prepare("SELECT count(*) c FROM dl_items WHERE owner=?").bind(owner).first()) || { c: 0 };
@@ -700,7 +698,7 @@ const PAGE_MAX = 3;
 
 async function dlPagesOf(env, owner, uid) {
   await dlEnsure(env);
-  let rows = (await env.DB.prepare("SELECT id,owner,name,label,slug,sort,hidden FROM dl_pages WHERE owner=? ORDER BY sort DESC,id").bind(owner).all()).results || [];
+  let rows = (await env.DB.prepare("SELECT id,owner,name,label,slug,sort,hidden FROM dl_pages WHERE owner=? ORDER BY sort ASC,id").bind(owner).all()).results || [];
   if (rows.length) return rows;
   let nm = "下载", lb = "读屏软件下载入口", hd = 0;
   if (uid) {
@@ -827,9 +825,9 @@ async function pageMe(req, env) {
   const u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
   if (!u) return redirect("/logout");
   const slug = u.slug || u.username;
-  const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort DESC,id").bind(u.id).all()).results || [];
-  const uc = (await env.DB.prepare("SELECT cat,sort FROM user_cats WHERE user_id=? ORDER BY sort DESC").bind(u.id).all()).results || [];
-  const gs = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort DESC").bind().all()).results || [];
+  const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort ASC,id").bind(u.id).all()).results || [];
+  const uc = (await env.DB.prepare("SELECT cat,sort FROM user_cats WHERE user_id=? ORDER BY sort ASC").bind(u.id).all()).results || [];
+  const gs = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort ASC").bind().all()).results || [];
   const cats = [];
   const seen = new Set();
   for (const r of uc) { if (!seen.has(r.cat)) { seen.add(r.cat); cats.push({ name: r.cat, sort: r.sort }); } }
@@ -1414,7 +1412,7 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
       <input id="pl${p.id}" name="label" value="${esc(p.label || "")}" maxlength="30">
       <label for="ps${p.id}">链接标识（英文或数字，例如 download、soft）</label>
       <input id="ps${p.id}" name="slug" value="${esc(p.slug)}" maxlength="20" required>
-      <label for="po${p.id}">排序（数字越大越靠前）</label>
+      <label for="po${p.id}">排序（数字越小越靠前）</label>
       <input id="po${p.id}" name="sort" type="number" value="${p.sort}">
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(p.hidden) ? " checked" : ""}> 隐藏页头按钮（知道链接的人还能直接打开）</label>
       <p><a class="btn" href="${action}&pg=${p.id}" data-nav="x" aria-label="管理页面 ${esc(p.name)} 的分组和内容">管理这个页面的分组和内容</a></p>
@@ -1428,7 +1426,7 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
       <label for="nn">页面名称（最多 6 个）</label><input id="nn" name="name" maxlength="6" placeholder="例如 软件" required>
       <label for="nl">读屏描述（读屏念的名字，最多 30 字）</label><input id="nl" name="label" maxlength="30" placeholder="例如 常用软件下载入口">
       <label for="ns">链接标识（英文或数字，留空自动生成 p2、p3）</label><input id="ns" name="slug" maxlength="20" placeholder="例如 soft">
-      <label for="no">排序（数字越大越靠前，留空自动）</label><input id="no" name="sort" type="number">
+      <label for="no">排序（数字越小越靠前，留空自动）</label><input id="no" name="sort" type="number">
       <label class="cchk"><input type="checkbox" name="hidden" value="1"> 先隐藏，不显示在页头</label>
       <p><button type="submit">新建页面</button></p>
     </form>` : `<p class="hint">已经有 ${pages.length} 个页面，到上限 ${PAGE_MAX} 个了。要新建请先删掉一个。</p>`;
@@ -1440,7 +1438,7 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
     const catRows = cats.map((c) => `<form class="dlrow" method="post" action="${action}">
       <input type="hidden" name="page" value="${cur.id}"><input type="hidden" name="id" value="${c.id}">
       <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
-      <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越大越靠前">
+      <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越小越靠前">
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlcat_upd">保存</button>
       <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的条目会一起删掉。')">删除</button>
@@ -1450,14 +1448,14 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
       <input name="name" value="${esc(it.name)}" aria-label="条目名称" maxlength="20" required>
       <input name="url" value="${esc(it.url)}" aria-label="下载网址" maxlength="300">
       <select name="cat" aria-label="所属分组">${catOpts(it.cat)}</select>
-      <input name="sort" type="number" value="${it.sort}" aria-label="排序，数字越大越靠前">
+      <input name="sort" type="number" value="${it.sort}" aria-label="排序，数字越小越靠前">
       <label class="cchk"><input type="checkbox" name="direct" value="1"${Number(it.direct) ? " checked" : ""}> 直接下载</label>
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(it.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlitem_upd">保存</button>
       <button name="act" value="dlitem_del" class="dang" onclick="return confirm('确定删除“${esc(it.name)}”吗？')">删除</button>
     </form>`).join("") || '<p class="hint">这个页面还没有条目，先新增一条。</p>';
     detail = `<h2>页面「${esc(cur.name)}」的分组管理</h2>
-    <p class="hint">排序数字越大越靠前。</p>
+    <p class="hint">排序数字越小越靠前。</p>
     ${catRows}
     <form class="dlrow" method="post" action="${action}">
       <input type="hidden" name="act" value="dlcat_add"><input type="hidden" name="page" value="${cur.id}">
@@ -1466,7 +1464,7 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
       <button type="submit">新增分组</button>
     </form>
     <h2>页面「${esc(cur.name)}」的内容管理</h2>
-    <p class="hint">一条就是页面上的一个格子。排序数字越大越靠前。</p>
+    <p class="hint">一条就是页面上的一个格子。排序数字越小越靠前。</p>
     ${itemRows}
     <form class="dlrow" method="post" action="${action}">
       <input type="hidden" name="act" value="dlitem_add"><input type="hidden" name="page" value="${cur.id}">
@@ -1633,7 +1631,7 @@ async function restorePack(env, addr, mode) {
 /* 子站复制 / 单页面搬 */
 async function copyDlOwner(env, fromOwner, toOwner) {
   await dlEnsure(env);
-  const pages = (await env.DB.prepare("SELECT * FROM dl_pages WHERE owner=? ORDER BY sort DESC,id").bind(fromOwner).all()).results || [];
+  const pages = (await env.DB.prepare("SELECT * FROM dl_pages WHERE owner=? ORDER BY sort ASC,id").bind(fromOwner).all()).results || [];
   for (const p of pages) {
     const r = await env.DB.prepare("INSERT INTO dl_pages(owner,name,label,slug,sort,hidden) VALUES(?,?,?,?,?,?)").bind(toOwner, p.name, p.label, p.slug, p.sort, p.hidden).run();
     const np = (r.meta && r.meta.last_row_id) || 0;
@@ -1688,8 +1686,8 @@ async function pageOtherAdmin(env, url) {
   const lastBk = await env.NAVKV.get("bk:last");
   let bk = null;
   try { bk = lastBk ? JSON.parse(lastBk) : null; } catch (e) {}
-  const cats = (await env.DB.prepare("SELECT id,name FROM dl_cats WHERE owner='admin' ORDER BY sort DESC").all()).results || [];
-  const items = (await env.DB.prepare("SELECT id,name FROM dl_items WHERE owner='admin' ORDER BY sort DESC").all()).results || [];
+  const cats = (await env.DB.prepare("SELECT id,name FROM dl_cats WHERE owner='admin' ORDER BY sort ASC").all()).results || [];
+  const items = (await env.DB.prepare("SELECT id,name FROM dl_items WHERE owner='admin' ORDER BY sort ASC").all()).results || [];
   const users = (await env.DB.prepare("SELECT id,username,slug FROM users ORDER BY id").all()).results || [];
   const msg = url.searchParams.get("msg") || "";
   const bad = (await env.DB.prepare("SELECT name,url,fails,status,last FROM health WHERE status<>'ok' ORDER BY fails DESC,last DESC LIMIT 60").all()).results || [];
@@ -1820,7 +1818,7 @@ async function pageDlMenu(req, env) {
   const catRows = cats.map((c) => `<form class="dlrow" method="post" action="/mysite/dlmenu">
       <input type="hidden" name="id" value="${c.id}">
       <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
-      <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越大越靠前">
+      <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越小越靠前">
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlcat_upd">保存</button>
       <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的读屏会一起删掉。')">删除</button>
@@ -1830,7 +1828,7 @@ async function pageDlMenu(req, env) {
       <input name="name" value="${esc(it.name)}" aria-label="读屏名称" maxlength="20" required>
       <input name="url" value="${esc(it.url)}" aria-label="下载网址" maxlength="300">
       <select name="cat" aria-label="所属分组">${catOpts(it.cat)}</select>
-      <input name="sort" type="number" value="${it.sort}" aria-label="排序，数字越大越靠前">
+      <input name="sort" type="number" value="${it.sort}" aria-label="排序，数字越小越靠前">
       <label class="cchk"><input type="checkbox" name="direct" value="1"${Number(it.direct) ? " checked" : ""}> 直接下载</label>
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(it.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlitem_upd">保存</button>
@@ -1851,18 +1849,18 @@ async function pageDlMenu(req, env) {
   </form>
   <div class="card">
     <h3>分组管理</h3>
-    <p class="hint">分组就是下载页里的栏目，排序数字越大越靠前。</p>
+    <p class="hint">分组就是下载页里的栏目，排序数字越小越靠前。</p>
     ${catRows || '<p class="hint">还没有分组，先新增一个。</p>'}
     <form class="dlrow" method="post" action="/mysite/dlmenu">
       <input type="hidden" name="act" value="dlcat_add">
       <input name="name" placeholder="新分组名称" aria-label="新分组名称" maxlength="20" required>
-      <input name="sort" type="number" value="0" aria-label="新分组排序，数字越大越靠前">
+      <input name="sort" type="number" value="0" aria-label="新分组排序，数字越小越靠前">
       <button type="submit">新增分组</button>
     </form>
   </div>
   <div class="card">
     <h3>内容管理</h3>
-    <p class="hint">一条就是一个读屏软件格子。排序数字越大越靠前。</p>
+    <p class="hint">一条就是一个读屏软件格子。排序数字越小越靠前。</p>
     ${itemRows || '<p class="hint">还没有读屏。</p>'}
     <form class="dlrow" method="post" action="/mysite/dlmenu">
       <input type="hidden" name="act" value="dlitem_add">
@@ -2062,8 +2060,8 @@ async function pageSettings(req, env) {
 async function settingsExport(req, env) {
   const user = await session(req, env, "sid");
   if (!user) return redirect("/login");
-  const cats = (await env.DB.prepare("SELECT cat,sort FROM user_cats WHERE user_id=? ORDER BY sort DESC").bind(user.id).all()).results || [];
-  const priv = (await env.DB.prepare("SELECT name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort DESC,id").bind(user.id).all()).results || [];
+  const cats = (await env.DB.prepare("SELECT cat,sort FROM user_cats WHERE user_id=? ORDER BY sort ASC").bind(user.id).all()).results || [];
+  const priv = (await env.DB.prepare("SELECT name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort ASC,id").bind(user.id).all()).results || [];
   const lines = ["类型,站名,分组,说明,网址,排序"];
   const MY_LABELS = { site_name: "网站名", site_icon: "网站图标", mail_url: "页脚邮箱", wechat_url: "微信链接", qq_num: "QQ 号", douyin_url: "抖音链接", douyin_text: "抖音图标读名", github_url: "GitHub 链接", contact_line: "联系方式", quotes: "随机诗句", copyright: "版权信息", footer_html: "附加页脚" };
   const us = await userSettings(env, user.id);
@@ -2083,7 +2081,7 @@ async function pageUserPage(req, env, key) {
   const base = mode === "all" ? await allSites(env) : [];
   const hid = await hiddenSet(env, u.id);
   const meta = await catMeta(env, u.id);
-  const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort DESC,id").bind(u.id).all()).results || [];
+  const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort ASC,id").bind(u.id).all()).results || [];
   const merged = base.filter((s) => !hid.has(s.id)).concat(priv);
   const groups = groupByCat(merged, meta.order, meta.rename);
   const sk = u.slug || u.username;
@@ -2104,7 +2102,7 @@ async function pageShare(req, env, token) {
   const hid = await hiddenSet(env, row.user_id);
   const meta = await catMeta(env, row.user_id);
   const order = meta.order, rename = meta.rename;
-  const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort DESC,id").bind(row.user_id).all()).results || [];
+  const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort ASC,id").bind(row.user_id).all()).results || [];
   const merged = sites.filter((s) => !hid.has(s.id)).concat(priv);
   const groups = groupByCat(merged, order, rename);
   const body = `<p class="hint">这是一个只读分享页，站点由页主挑选。</p>${renderGroups(groups)}`;
@@ -2375,7 +2373,7 @@ async function apiSearch(req, env) {
     if (!uu || uu.disabled) return json({ count: 0, html: "" });
     const base = (uu.mode || "all") === "all" ? await allSites(env) : [];
     const hid = await hiddenSet(env, uu.id);
-    const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort DESC,id").bind(uu.id).all()).results || [];
+    const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort ASC,id").bind(uu.id).all()).results || [];
     sites = base.filter((x) => !hid.has(x.id)).concat(priv);
   } else {
     sites = await allSites(env);
@@ -2418,8 +2416,8 @@ async function pageAdmin(req, env, url) {
   await bumpVisit(env);
 
   if (url.searchParams.get("export") === "all") {
-    const g2 = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort DESC").all()).results || [];
-    const s2 = (await env.DB.prepare("SELECT name,url,cat,desc,sort,visible FROM sites ORDER BY sort DESC,id").all()).results || [];
+    const g2 = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort ASC").all()).results || [];
+    const s2 = (await env.DB.prepare("SELECT name,url,cat,desc,sort,visible FROM sites ORDER BY sort ASC,id").all()).results || [];
     const u2 = (await env.DB.prepare("SELECT username,email,created_at,disabled,salt,pass FROM users ORDER BY id").all()).results || [];
     const lines = ["类型,名称,分组,说明,网址,排序,附加"];
     for (const g of g2) lines.push(["分组", csvCell(g.name), "", "", "", g.sort, ""].join(","));
@@ -2654,7 +2652,7 @@ async function pageAdmin(req, env, url) {
   try { await healthEnsure(env); deadCnt = Number(((await env.DB.prepare("SELECT count(*) c FROM health WHERE status='dead'").first()) || {}).c || 0); } catch (e) {}
 
   await ensureGroups(env);
-  const gs = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort DESC, name").all()).results || [];
+  const gs = (await env.DB.prepare("SELECT name,sort FROM groups ORDER BY sort ASC, name").all()).results || [];
   const catOpts = (sel) => gs.map((g) => `<option value="${esc(g.name)}"${esc(g.name) === sel ? " selected" : ""}>${esc(g.name)}</option>`).join("");
   const cur = url.searchParams.get("v") || "home";
   const nv = (v, label) => `<a href="/admin?v=${v}" data-nav="x"${cur === v ? ' aria-current="true"' : ""}>${label}</a>`;
