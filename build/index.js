@@ -287,17 +287,13 @@ function html(body, opts = {}) {
   const mailHref = S.mail_url ? (/^mailto:/i.test(S.mail_url) ? S.mail_url : "mailto:" + S.mail_url) : "";
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
   const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" aria-label="进入后台管理">后台</a>` : "";
-  const setLink = user ? `<a href="/settings" aria-label="设置">设置</a>` : "";
-  const loginLink = (user || admin) ? "" : `<a href="/login" aria-label="登录">登录</a>`;
-  const navRow = admin
-    ? `<a href="/" aria-label="切换到前台网站">切换前台</a>`
-    : (user
-      ? `<a href="/" aria-label="回到公共库首页">公共库首页</a>
-       ${adminLink}`
-      : "");
+  const logged = !!(user || admin);
+  const setLink = (logged && opts.showSet) ? `<a href="/settings" aria-label="设置">设置</a>` : "";
+  const loginLink = logged ? "" : `<a href="/login" aria-label="登录">登录</a>`;
+  const navRow = admin ? `<a href="/" aria-label="切换到前台网站">切换前台</a>` : "";
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);
-  const dlBtns = ((user || admin) && !opts.keepDl) ? "" : dlList.filter((x) => !Number(x.hidden)).map((x) => `<a href="${esc(x.href)}" aria-label="${esc(x.label || x.name)}">${esc(x.name)}</a>`).join("");
+  const dlBtns = (logged && !opts.showDl) ? "" : dlList.filter((x) => !Number(x.hidden)).map((x) => `<a href="${esc(x.href)}" aria-label="${esc(x.label || x.name)}">${esc(x.name)}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -539,7 +535,7 @@ async function pageHome(req, env) {
     ${searchUI("", "搜站名")}
     <div id="all">${renderGroups(groups)}</div>
     ${searchScript()}`;
-  return new Response(html(body, { title: SITE.site_name || "龙龙导航", user, keepDl: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: SITE.site_name || "龙龙导航", user, showDl: true, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 /* ---------- 读屏下载页 ---------- */
@@ -889,7 +885,7 @@ async function pageMe(req, env) {
     <label for="s_desc">说明</label><input id="s_desc" name="desc" maxlength="100">
     <p><button type="submit">提交审核</button></p>
   </form>`;
-  return new Response(html(body, { title: "个人中心", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: "个人中心", user, showDl: true, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 async function meEditPriv(req, env) {
@@ -1099,7 +1095,7 @@ function mySiteForm(u, msg = "", S = SITE) {
   const val = (k) => esc(us[k] || "");
   return `${msg ? `<div class="msg err">${esc(msg)}</div>` : ""}
   <h2>网站设置</h2>
-  ${tabsBar("basic")}
+  ${tabsBar("basic", isAdmUser(u))}
   <p class="hint">这里的设置只影响你自己的专属站点，改完立即生效。全部留空就跟随全站设置。</p>
   <p class="hint">专属链接：<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
   <form class="card" method="post" action="/mysite">
@@ -1148,7 +1144,7 @@ async function pageMySite(req, env) {
   if (!user) return redirect("/login");
   const u0 = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
   if (!u0) return redirect("/logout");
-  const okPage = (b, st = 200) => new Response(html(b, { title: "网站设置", user }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const okPage = (b, st = 200) => new Response(html(b, { title: "网站设置", user, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   const tab = String(new URL(req.url).searchParams.get("tab") || "");
   if (req.method === "GET") {
     if (tab === "appearance") return await pageAppearance(req, env, u0, user);
@@ -1156,7 +1152,7 @@ async function pageMySite(req, env) {
     if (tab === "pages") {
       const auid = await adminUidOf(env);
       const owner = auid && u0.id === auid ? "admin" : "u" + u0.id;
-      const body = tabsBar("pages") + await dlPagesAdmin(env, owner, u0.id, { action: "/mysite?tab=pages", pgId: Number(new URL(req.url).searchParams.get("pg") || 0) });
+      const body = tabsBar("pages", isAdmUser(u0)) + await dlPagesAdmin(env, owner, u0.id, { action: "/mysite?tab=pages", pgId: Number(new URL(req.url).searchParams.get("pg") || 0) });
       return okPage(body);
     }
     u0.__us = await userSettings(env, u0.id);
@@ -1215,14 +1211,17 @@ async function pageMySite(req, env) {
 }
 
 /* ---------- 后台：三标签 ---------- */
-function topTabs(active) {
+const isAdmUser = (u) => !!(u && u.username === "jilong1991");
+
+function topTabs(active, showAdmin) {
   const items = [["user", "/settings", "用户设置"], ["site", "/mysite", "网站设置"]];
+  if (showAdmin) items.push(["admin", "/admin", "后台管理"]);
   return '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
 }
 
-function tabsBar(active) {
+function tabsBar(active, showAdmin) {
   const items = [["basic", "/mysite", "基本设置"], ["appearance", "/mysite?tab=appearance", "外观设置"], ["other", "/mysite?tab=other", "其他设置"], ["pages", "/mysite?tab=pages", "页面管理"]];
-  return topTabs("site") + '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
+  return topTabs("site", showAdmin) + '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
 }
 
 const UI_PRESET = { green: ["#7fd1a8", "#ffd166"], mono: ["#ffffff", "#ffffff"], sky: ["#8fcaff", "#ffd666"] };
@@ -1240,7 +1239,7 @@ function pageAppearanceForm(u0, msg, opt = {}) {
   const radio = (v, txt) => '<label><input type="radio" name="preset" value="' + v + '"' + (preset === v ? " checked" : "") + "> " + txt + "</label>";
   return `${msg ? `<div class="msg ok">${esc(msg)}</div>` : ""}
   <h2>${opt.admin ? "外观设置（公共站点）" : "网站设置"}</h2>
-  ${opt.tabs || tabsBar("appearance")}
+  ${opt.tabs || tabsBar("appearance", isAdmUser(u0))}
   <p class="hint">${opt.admin ? "这里是整站的配色和字号，所有访客和子站默认都用它，改完立即生效。" : "这里的设置只影响你自己的专属站点，改完立即生效。"}</p>
   <form class="card" method="post" action="${opt.action || "/mysite?tab=appearance"}">
     <input type="hidden" name="act" value="savesui">
@@ -1288,7 +1287,7 @@ function pageAppearanceForm(u0, msg, opt = {}) {
 }
 
 async function pageAppearance(req, env, u0, user, form, opt = {}) {
-  const ok = (b, st = 200) => new Response(html(b, { title: "外观设置", user }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const ok = (b, st = 200) => new Response(html(b, { title: "外观设置", user, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   const load = async () => { u0.__us = await userSettings(env, u0.id); return u0; };
   const f = form || (req.method === "GET" ? null : await req.formData());
   if (!f) { await load(); return ok(pageAppearanceForm(u0, "", opt)); }
@@ -1317,9 +1316,9 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   return ok(pageAppearanceForm(u0, "外观设置已保存，前台立即生效。", opt));
 }
 
-function pageOtherForm() {
+function pageOtherForm(showAdmin) {
   return `<h2>网站设置</h2>
-  ${tabsBar("other")}
+  ${tabsBar("other", showAdmin)}
   <div class="card">
     <h3>页面管理</h3>
     <p class="hint">页头那几个入口页（下载、软件等），名字、读屏怎么念、分组和内容，都在页面管理里改。</p>
@@ -1769,7 +1768,7 @@ async function pageOtherAdmin(env, url) {
 }
 
 async function pageOther(req, env, u0, user) {
-  return new Response(html(pageOtherForm(), { title: "其他设置", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(pageOtherForm(isAdmUser(u0)), { title: "其他设置", user, noSetLink: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 async function pageDlMenu(req, env) {
   const user = await session(req, env, "sid");
@@ -1877,7 +1876,7 @@ async function pageDlMenu(req, env) {
       <button type="submit">添加</button>
     </form>
   </div>`;
-  return new Response(html(body, { title: "首页下载菜单设置", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: "首页下载菜单设置", user, noSetLink: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 
@@ -1887,7 +1886,7 @@ function settingsForm(u, msg = "") {
   const link = SITE_ORIGIN + "/" + encodeURIComponent(slug);
   return `${msg ? `<div class="msg err">${esc(msg)}</div>` : ""}
   <h2>用户设置</h2>
-  ${topTabs("user")}
+  ${topTabs("user", isAdmUser(u))}
   <div class="card">
     <h3>退出登录</h3>
     <p><a class="btn" href="/logout" data-nav="x" aria-label="退出登录">退出登录</a></p>
@@ -1896,7 +1895,8 @@ function settingsForm(u, msg = "") {
     <h3>我的专属站点</h3>
     <p class="hint">链接：<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
     <p class="hint">站名、标识、图标、页脚这些，都在“网站设置”里改。</p>
-    <p><a class="btn" href="/mysite" data-nav="x" aria-label="打开网站设置">去网站设置</a></p>
+    <p><a class="btn" href="${esc(link)}" target="_blank" rel="noopener" aria-label="查看我的站点">查看我的站点</a>
+    <a class="btn" href="/mysite" data-nav="x" aria-label="打开网站设置">去网站设置</a></p>
   </div>
   <form class="card" method="post" action="/settings">
     <input type="hidden" name="act" value="mode">
@@ -1943,7 +1943,7 @@ function settingsForm(u, msg = "") {
 async function pageSettings(req, env) {
   const user = await session(req, env, "sid");
   if (!user) return redirect("/login");
-  const ok = (b, st = 200) => new Response(html(b, { title: "用户设置", user }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const ok = (b, st = 200) => new Response(html(b, { title: "用户设置", user, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   if (req.method === "GET") {
     const u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
     return ok(settingsForm(u));
@@ -2102,7 +2102,7 @@ async function pageUserPage(req, env, key) {
   const S = await siteFor(env, u.id);
   const ui = await uiOf(env, u.id);
   const dl = Object.assign(await dlMetaOf(env, u.id), { href: "/" + encodeURIComponent(sk) + "/download" });
-  return new Response(html(body, { title: S.site_name, site: S, ui, dl }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: S.site_name, site: S, ui, dl, user: (await session(req, env, "sid")), showDl: true, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 async function pageShare(req, env, token) {
@@ -2841,7 +2841,7 @@ async function pageAdmin(req, env, url) {
 
   }
 
-  return new Response(html(body, { title: "后台管理", admin: true, user: adminUser }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: "后台管理", admin: true, user: adminUser, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 function adminLogin() {
