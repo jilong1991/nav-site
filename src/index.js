@@ -217,12 +217,20 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei"
 @media (min-width:900px){
   .wrap{max-width:1340px;padding:12px 8px}
   ul.list{grid-template-columns:repeat(5,minmax(0,1fr))}
+  ul.list li a{font-size:17px;padding:16px 8px;min-height:60px}
   section.cat{padding:24px 20px}
+  section.cat h2{font-size:22px}
+  .hdtitle{font-size:17px}
+  .hdrnav a,#themeBtn{font-size:16px;padding:8px 12px}
+  .hint,p.plead{font-size:17px}
+  h1.ptitle{font-size:27px}
+  .searchbar input,.searchbar select,.searchbar button{font-size:17px}
   table{font-size:17px}
 }
 @media (min-width:1440px){
   .wrap{max-width:1640px}
   ul.list{grid-template-columns:repeat(6,minmax(0,1fr))}
+  ul.list li a{font-size:18px;min-height:64px}
 }
 a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 a:focus,button:focus,input:focus,h2:focus,textarea:focus,select:focus{outline:none}
