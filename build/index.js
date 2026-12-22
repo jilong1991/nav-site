@@ -697,7 +697,7 @@ async function pageDownload(req, env, owner, uiOpt, dlOpt) {
   const secs = cats.filter((c) => !Number(c.hidden))
     .map((c) => `<section class="cat"><h2 data-nav="z">${esc(c.name)}</h2><ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`)
     .join("");
-  const body = `<h1 class="ptitle">下载各厂读屏</h1>${secs}`;
+  const body = `<h1 class="ptitle">下载各厂读屏</h1><p class="plead">我们不生产读屏软件，我们只是读屏软件的搬运工。</p>${secs}`;
   return new Response(html(body, { title: "下载各厂读屏", user, ui: uiOpt, dl: dlOpt }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
