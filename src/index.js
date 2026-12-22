@@ -203,12 +203,12 @@ function html(body, opts = {}) {
 ${S.site_icon ? `<link rel="icon" href="${esc(S.site_icon)}">` : ""}
 <style>
 :root{
-  --bg:#121212; --fg:#e6e6e6; --dim:#a8a8a8; --card:#1d1d1d; --line:#3a3a3a;
-  --accent:#7fd1a8; --accent-fg:#0d0d0d; --focus:#ffd166;
+  --bg:#121212; --fg:#ffffff; --dim:#b3b3b3; --card:#1d1d1d; --line:#3a3a3a;
+  --accent:#ffffff; --accent-fg:#111111; --focus:#ffd166;
 }
 body.light{
-  --bg:#f7f7f5; --fg:#1a1a1a; --dim:#5a5a5a; --card:#ffffff; --line:#cfcfcf;
-  --accent:#1d6f4a; --accent-fg:#ffffff; --focus:#0a58ca;
+  --bg:#ffffff; --fg:#111111; --dim:#555555; --card:#ffffff; --line:#c8c8c8;
+  --accent:#111111; --accent-fg:#ffffff; --focus:#0a58ca;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;touch-action:pan-x pan-y;-ms-touch-action:pan-x pan-y}
