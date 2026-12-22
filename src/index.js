@@ -828,8 +828,8 @@ async function pageMe(req, env) {
   const seen = new Set();
   for (const r of uc) { if (!seen.has(r.cat)) { seen.add(r.cat); cats.push({ name: r.cat, sort: r.sort }); } }
   for (const r of priv) { if (!seen.has(r.cat)) { seen.add(r.cat); cats.push({ name: r.cat, sort: 0 }); } }
-  const opts = (sel) => gs.map((g) => `<option value="${esc(g.name)}"${g.name === sel ? " selected" : ""}>${esc(g.name)}</option>`).join("") +
-    cats.filter((c) => c.name !== sel).map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("");
+  const allNames = [...new Set([...gs.map((g) => g.name), ...cats.map((c) => c.name), "我的站点"])];
+  const opts = (sel) => allNames.map((n) => `<option value="${esc(n)}"${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
   const body = `<section class="blk">
   <h2>我的站点</h2>
   <p class="hint">名称：${esc((await siteFor(env, u.id)).site_name)}</p>
@@ -843,7 +843,7 @@ async function pageMe(req, env) {
     <h3>新增站点</h3>
     <label for="m_name">站名</label><input id="m_name" name="name" required maxlength="20">
     <label for="m_url">网址</label><input id="m_url" name="url" required maxlength="200">
-    <label for="m_cat">分组</label><select id="m_cat" name="cat">${opts("")}</select>
+    <label for="m_cat">分组</label><select id="m_cat" name="cat">${opts("我的站点")}</select>
     <label for="m_desc">说明</label><input id="m_desc" name="desc" maxlength="100">
     <p><button type="submit">添加</button></p>
   </form>` : ""}
@@ -861,7 +861,7 @@ async function pageMe(req, env) {
   ${req.url.indexOf("gadd=1") > -1 ? `<form class="card" method="post" action="/me/newcat">
     <h3>新增分组</h3>
     <label for="g_name">分组名</label><input id="g_name" name="cat" required maxlength="20">
-    <label for="g_sort">排序（大在前，留空排最后）</label><input id="g_sort" name="sort" type="number">
+    <label for="g_sort">排序（数字越小越靠前，4、8、12，留空排最后）</label><input id="g_sort" name="sort" type="number">
     <p><button type="submit">添加</button></p>
   </form>` : ""}
   ${cats.map((c) => `<form class="card" method="post" action="/me/catedit">
@@ -885,7 +885,7 @@ async function pageMe(req, env) {
     <label for="s_desc">说明</label><input id="s_desc" name="desc" maxlength="100">
     <p><button type="submit">提交审核</button></p>
   </form>`;
-  return new Response(html(body, { title: "个人中心", user, showDl: true, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: "个人中心", user, showDl: false, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 async function meEditPriv(req, env) {
@@ -912,8 +912,8 @@ async function meNewCat(req, env) {
   const nm = String(f.get("cat") || "").trim().slice(0, 20);
   let so = Number(f.get("sort") || 0);
   if (nm && !so) {
-    const r = await env.DB.prepare("SELECT MIN(sort) m FROM user_cats WHERE user_id=?").bind(user.id).first();
-    so = (r && r.m != null ? Number(r.m) : 1) - 1;
+    const r = await env.DB.prepare("SELECT MAX(sort) m FROM user_cats WHERE user_id=?").bind(user.id).first();
+    so = (r && r.m != null ? Number(r.m) : 0) + 4;
   }
   if (nm) await env.DB.prepare("INSERT INTO user_cats(user_id,cat,sort) VALUES(?,?,?)").bind(user.id, nm, so).run();
   return redirect("/me");
@@ -1003,8 +1003,16 @@ async function meAdd(req, env) {
   if (!/^https?:\/\//i.test(link)) return redirect("/me");
   const dup = await env.DB.prepare("SELECT id FROM user_private WHERE user_id=? AND url=?").bind(user.id, link).first();
   if (dup) return redirect("/me");
-  await env.DB.prepare("INSERT INTO user_private(user_id,name,url,cat,desc,sort) VALUES(?,?,?,?,?,0)")
-    .bind(user.id, name.slice(0, 20), link.slice(0, 200), cat.slice(0, 20), desc.slice(0, 100)).run();
+  const cn = cat.slice(0, 20);
+  const hasCat = await env.DB.prepare("SELECT cat FROM user_cats WHERE user_id=? AND cat=?").bind(user.id, cn).first();
+  if (!hasCat) {
+    const mc = await env.DB.prepare("SELECT MAX(sort) m FROM user_cats WHERE user_id=?").bind(user.id).first();
+    await env.DB.prepare("INSERT INTO user_cats(user_id,cat,sort) VALUES(?,?,?)").bind(user.id, cn, (mc && mc.m != null ? Number(mc.m) : 0) + 4).run();
+  }
+  const ms = await env.DB.prepare("SELECT MAX(sort) m FROM user_private WHERE user_id=? AND cat=?").bind(user.id, cn).first();
+  const so = (ms && ms.m != null ? Number(ms.m) : 0) + 4;
+  await env.DB.prepare("INSERT INTO user_private(user_id,name,url,cat,desc,sort) VALUES(?,?,?,?,?,?)")
+    .bind(user.id, name.slice(0, 20), link.slice(0, 200), cn, desc.slice(0, 100), so).run();
   return redirect("/me");
 }
 
@@ -1897,7 +1905,8 @@ function settingsForm(u, msg = "", origin = "") {
     <p class="hint">链接：<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
     <p class="hint">站名、标识、图标、页脚这些，都在“网站设置”里改。</p>
     <p><a class="btn" href="${esc(link)}" target="_blank" rel="noopener" aria-label="查看我的站点">查看我的站点</a>
-    <a class="btn" href="/mysite" data-nav="x" aria-label="打开网站设置">去网站设置</a></p>
+    <a class="btn" href="/mysite" data-nav="x" aria-label="打开网站设置">去网站设置</a>
+    <a class="btn" href="/me" data-nav="x" aria-label="管理我的站点">管理我的站点</a></p>
   </div>
   <form class="card" method="post" action="/settings">
     <input type="hidden" name="act" value="mode">
