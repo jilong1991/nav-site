@@ -1905,8 +1905,8 @@ function settingsForm(u, msg = "", origin = "") {
     <p class="hint">链接：<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
     <p class="hint">站名、标识、图标、页脚这些，都在“网站设置”里改。</p>
     <p><a class="btn" href="${esc(link)}" target="_blank" rel="noopener" aria-label="查看我的站点">查看我的站点</a>
-    <a class="btn" href="/mysite" data-nav="x" aria-label="打开网站设置">去网站设置</a>
-    <a class="btn" href="/me" data-nav="x" aria-label="管理我的站点">管理我的站点</a></p>
+    <a class="btn" href="/me" data-nav="x" aria-label="管理我的站点">管理我的站点</a>
+    <a class="btn" href="/mysite" data-nav="x" aria-label="打开网站设置">去网站设置</a></p>
   </div>
   <form class="card" method="post" action="/settings">
     <input type="hidden" name="act" value="mode">
