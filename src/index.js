@@ -611,6 +611,8 @@ async function dlRefresh(env) {
 }
 
 const DL_ITEMS = [
+  { plat: "android", name: "关灯读屏", ver: "1.8.8", size: "约 30 兆", note: "谷歌 TalkBack 的中文改版，去掉了谷歌账号依赖，装完直接能用", url: "https://img.jilong.de5.net/file/1797925023965_guandeng-talkback-1.8.8.apk", direct: true },
+  { plat: "android", name: "屏幕朗读", ver: "0.9.8.9", size: "约 7 兆", note: "轻量版 TalkBack 改版，包小，老机器也能装", url: "https://img.jilong.de5.net/file/1797925035491_screen-reader-0.9.8.9.apk", direct: true },
   { plat: "android", name: "讯飞心智无障碍助手", ver: "5.9.1", size: "约 80 兆", note: "讯飞语音的安卓读屏，走豌豆荚固定入口，永远指向最新安装包", url: "https://server-m.pp.cn/download/apk?ch=jrtt_direct_dl&ch_src=wdj_web&productId=2011&custom=0&fr=android&appId=8075209", direct: true },
   { auto: "nvda", plat: "win", name: "NVDA 懒人版", ver: "2026.12.21", size: "约 210 兆", note: "NVDA 中文站做的免配置版，装完就能用，自带中文语音和常用插件", url: "https://gitcode.com/nvdacn/NVDA_Lazy_Edition/releases/download/2026.12.21/NVDA_Lazy_Edition_2026.12.21.zip", home: "https://nvdacn.com/index.php/archives/894/", direct: true },
   { plat: "win", name: "争渡读屏", ver: "官方最新版", size: "约 105 兆", note: "免费公益授权可直接用，在线授权和加密狗授权需要付费", url: "https://www.zd.hk/download-down-type-zdsr.htm", home: "https://www.zdsr.com/", direct: true },
