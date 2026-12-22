@@ -828,7 +828,8 @@ async function pageMe(req, env) {
   const seen = new Set();
   for (const r of uc) { if (!seen.has(r.cat)) { seen.add(r.cat); cats.push({ name: r.cat, sort: r.sort }); } }
   for (const r of priv) { if (!seen.has(r.cat)) { seen.add(r.cat); cats.push({ name: r.cat, sort: 0 }); } }
-  const allNames = [...new Set([...gs.map((g) => g.name), ...cats.map((c) => c.name), "我的站点"])];
+  const defCat = (uc.length && uc[0].cat) ? uc[0].cat : "我的站点";
+  const allNames = [...new Set([...gs.map((g) => g.name), ...cats.map((c) => c.name), defCat, "我的站点"])];
   const opts = (sel) => allNames.map((n) => `<option value="${esc(n)}"${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
   const body = `<section class="blk">
   <h2>我的站点</h2>
@@ -843,7 +844,7 @@ async function pageMe(req, env) {
     <h3>新增站点</h3>
     <label for="m_name">站名</label><input id="m_name" name="name" required maxlength="20">
     <label for="m_url">网址</label><input id="m_url" name="url" required maxlength="200">
-    <label for="m_cat">分组</label><select id="m_cat" name="cat">${opts("我的站点")}</select>
+    <label for="m_cat">分组</label><select id="m_cat" name="cat">${opts(defCat)}</select>
     <label for="m_desc">说明</label><input id="m_desc" name="desc" maxlength="100">
     <p><button type="submit">添加</button></p>
   </form>` : ""}
