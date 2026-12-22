@@ -833,7 +833,7 @@ async function pageMe(req, env) {
   const body = `<section class="blk">
   <h2>我的站点</h2>
   <p class="hint">名称：${esc((await siteFor(env, u.id)).site_name)}</p>
-  <p class="hint">地址：${esc(SITE_ORIGIN)}/${esc(slug)}</p>
+  <p class="hint">地址：${esc(new URL(req.url).origin)}/${esc(slug)}</p>
   <p><a class="btn" href="/${encodeURIComponent(slug)}" target="_blank" rel="noopener" data-nav="x">进入我的专属站点</a></p>
   <p class="hint">想改站名、标识或显示模式，去“网站设置”和“用户设置”。</p>
 </section>
@@ -1087,10 +1087,10 @@ async function siteFor(env, uid) {
 
 function pageMySite_KEEP() {}
 
-function mySiteForm(u, msg = "", S = SITE) {
+function mySiteForm(u, msg = "", S = SITE, origin = "") {
   const us = u.__us || {};
   const cur = u.slug || u.username;
-  const link = SITE_ORIGIN + "/" + encodeURIComponent(cur);
+  const link = (origin || SITE_ORIGIN) + "/" + encodeURIComponent(cur);
   const ph = (k, extra) => esc(String(S[k] == null ? "" : S[k]).slice(0, 60) || (extra || ""));
   const val = (k) => esc(us[k] || "");
   return `${msg ? `<div class="msg err">${esc(msg)}</div>` : ""}
@@ -1142,6 +1142,7 @@ function badUrl(v) { return !!v && !/^(https?:\/\/)/i.test(v); }
 async function pageMySite(req, env) {
   const user = await session(req, env, "sid");
   if (!user) return redirect("/login");
+  const og = new URL(req.url).origin;
   const u0 = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
   if (!u0) return redirect("/logout");
   const okPage = (b, st = 200) => new Response(html(b, { title: "网站设置", user, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
@@ -1156,7 +1157,7 @@ async function pageMySite(req, env) {
       return okPage(body);
     }
     u0.__us = await userSettings(env, u0.id);
-    return okPage(mySiteForm(u0, "", SITE));
+    return okPage(mySiteForm(u0, "", SITE, og));
   }
   const f = await req.formData();
   const act0 = String(f.get("act") || "");
@@ -1167,9 +1168,9 @@ async function pageMySite(req, env) {
     const back = "/mysite?tab=pages&pg=" + String(f.get("page") || "");
     return redirect(await dlPageAct(env, owner2, u0.id, f, back));
   }
-  if (act0 !== "savesite") return okPage(mySiteForm(u0, "操作无效。", SITE), 400);
+  if (act0 !== "savesite") return okPage(mySiteForm(u0, "操作无效。", SITE, og), 400);
 
-  const fail = async (m) => { u0.__us = await userSettings(env, u0.id); return okPage(mySiteForm(u0, m, SITE), 400); };
+  const fail = async (m) => { u0.__us = await userSettings(env, u0.id); return okPage(mySiteForm(u0, m, SITE, og), 400); };
 
   const sl = String(f.get("slug") || "").trim();
   if (!/^[A-Za-z0-9\u4e00-\u9fa5_-]{2,20}$/.test(sl)) return await fail("标识只能用 2 到 20 个字母、数字、汉字、下划线或短横线。");
@@ -1207,7 +1208,7 @@ async function pageMySite(req, env) {
   }
   const u2 = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(u0.id).first();
   u2.__us = await userSettings(env, u0.id);
-  return okPage(mySiteForm(u2, "", SITE).replace("<h2>网站设置</h2>", `<h2>网站设置</h2><div class="msg ok">网站设置已保存，前台立即生效。</div>`));
+  return okPage(mySiteForm(u2, "", SITE, og).replace("<h2>网站设置</h2>", `<h2>网站设置</h2><div class="msg ok">网站设置已保存，前台立即生效。</div>`));
 }
 
 /* ---------- 后台：三标签 ---------- */
@@ -1880,10 +1881,10 @@ async function pageDlMenu(req, env) {
 }
 
 
-function settingsForm(u, msg = "") {
+function settingsForm(u, msg = "", origin = "") {
   const slug = u.slug || u.username;
   const mode = u.mode || "all";
-  const link = SITE_ORIGIN + "/" + encodeURIComponent(slug);
+  const link = (origin || SITE_ORIGIN) + "/" + encodeURIComponent(slug);
   return `${msg ? `<div class="msg err">${esc(msg)}</div>` : ""}
   <h2>用户设置</h2>
   ${topTabs("user", isAdmUser(u))}
@@ -1943,10 +1944,11 @@ function settingsForm(u, msg = "") {
 async function pageSettings(req, env) {
   const user = await session(req, env, "sid");
   if (!user) return redirect("/login");
+  const og = new URL(req.url).origin;
   const ok = (b, st = 200) => new Response(html(b, { title: "用户设置", user, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   if (req.method === "GET") {
     const u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
-    return ok(settingsForm(u));
+    return ok(settingsForm(u, "", og));
   }
   const f = await req.formData();
   const act = String(f.get("act") || "");
@@ -1958,7 +1960,7 @@ async function pageSettings(req, env) {
     const m = String(f.get("mode") || "all");
     await env.DB.prepare("UPDATE users SET mode=? WHERE id=?").bind(["all", "pick", "blank"].includes(m) ? m : "all", u.id).run();
     const nu = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(u.id).first();
-    return ok(settingsForm(nu));
+    return ok(settingsForm(nu, "", og));
   }
 
   if (act === "profile") {
@@ -1966,13 +1968,13 @@ async function pageSettings(req, env) {
     const em = String(f.get("email") || "").trim();
     const rq = String(f.get("rq") || "").trim();
     const ra = String(f.get("ra") || "").trim();
-    if (nm.length < 2 || nm.length > 20) return ok(settingsForm(u, "用户名要 2 到 20 个字。"), 400);
+    if (nm.length < 2 || nm.length > 20) return ok(settingsForm(u, "用户名要 2 到 20 个字。", og), 400);
     const dup = await env.DB.prepare("SELECT id FROM users WHERE username=? AND id<>?").bind(nm, u.id).first();
-    if (dup) return ok(settingsForm(u, "这个用户名已经有人用了。"), 400);
+    if (dup) return ok(settingsForm(u, "这个用户名已经有人用了。", og), 400);
     if (em) {
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return ok(settingsForm(u, "邮箱格式不对。"), 400);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return ok(settingsForm(u, "邮箱格式不对。", og), 400);
       const ed = await env.DB.prepare("SELECT id FROM users WHERE email=? AND id<>?").bind(em, u.id).first();
-      if (ed) return ok(settingsForm(u, "这个邮箱已注册。"), 400);
+      if (ed) return ok(settingsForm(u, "这个邮箱已注册。", og), 400);
     }
     if (ra) {
       const rah = await hashPw(ra.toLowerCase(), u.salt);
@@ -1982,20 +1984,20 @@ async function pageSettings(req, env) {
     }
     await env.NAVKV.put("s:" + (getCookie(req, "sid") || ""), JSON.stringify({ id: u.id, username: nm, slug: u.slug || nm }), { expirationTtl: 7 * 86400 });
     const nu = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(u.id).first();
-    return ok(settingsForm(nu));
+    return ok(settingsForm(nu, "", og));
   }
 
   if (act === "pass") {
     const lk = await checkLock(env, "pw:" + u.id);
-    if (lk) return ok(settingsForm(u, lk), 429);
+    if (lk) return ok(settingsForm(u, lk, og), 429);
     const op = String(f.get("oldpass") || "");
     const np = String(f.get("newpass") || "");
     const h = await hashPw(op, u.salt);
     if (h !== u.pass) {
       const m = await addFail(env, "pw:" + u.id);
-      return ok(settingsForm(u, "旧密码不对。" + m), 400);
+      return ok(settingsForm(u, "旧密码不对。" + m, og), 400);
     }
-    if (np.length < 6) return ok(settingsForm(u, "新密码至少 6 位。"), 400);
+    if (np.length < 6) return ok(settingsForm(u, "新密码至少 6 位。", og), 400);
     const salt = rnd(16);
     const ph = await hashPw(np, salt);
     await env.DB.prepare("UPDATE users SET pass=?,salt=? WHERE id=?").bind(ph, salt, u.id).run();
@@ -2010,7 +2012,7 @@ async function pageSettings(req, env) {
       }
     } catch (e) {}
     const nu = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(u.id).first();
-    return ok(settingsForm(nu, "") .replace("<h2>用户设置</h2>", "<h2>用户设置</h2><div class=\"msg ok\">密码已修改，其他设备已退出登录。</div>"));
+    return ok(settingsForm(nu, "", og) .replace("<h2>用户设置</h2>", "<h2>用户设置</h2><div class=\"msg ok\">密码已修改，其他设备已退出登录。</div>"));
   }
 
   if (act === "import") {
@@ -2021,7 +2023,7 @@ async function pageSettings(req, env) {
       if (t2 && t2.trim()) text = t2;
     }
     const rows = parseCsv(text);
-    if (!rows.length) return ok(settingsForm(u, "没读到内容，检查一下是不是选了 CSV 文件或者粘贴了内容。"), 400);
+    if (!rows.length) return ok(settingsForm(u, "没读到内容，检查一下是不是选了 CSV 文件或者粘贴了内容。", og), 400);
     let added = 0, skipped = 0;
     const start = String(rows[0][0] || "").replace(/\uFEFF/g, "").trim() === "类型" ? 1 : 0;
     for (let i = start; i < rows.length; i++) {
@@ -2062,10 +2064,10 @@ async function pageSettings(req, env) {
       await env.DB.prepare("INSERT INTO user_private(user_id,name,url,cat,desc,sort) VALUES(?,?,?,?,?,?)").bind(u.id, name.slice(0, 20), url.slice(0, 200), cat || "未分类", desc.slice(0, 100), so).run();
       added++;
     }
-    return ok(settingsForm(u, "").replace("<h2>用户设置</h2>", `<h2>用户设置</h2><div class="msg ok">导入完成：新增 ${added} 条，跳过 ${skipped} 条（重复或缺网址）。</div>`));
+    return ok(settingsForm(u, "", og).replace("<h2>用户设置</h2>", `<h2>用户设置</h2><div class="msg ok">导入完成：新增 ${added} 条，跳过 ${skipped} 条（重复或缺网址）。</div>`));
   }
 
-  return ok(settingsForm(u));
+  return ok(settingsForm(u, "", og));
 }
 
 async function settingsExport(req, env) {
@@ -2094,7 +2096,10 @@ async function pageUserPage(req, env, key) {
   const meta = await catMeta(env, u.id);
   const priv = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort FROM user_private WHERE user_id=? ORDER BY sort ASC,id").bind(u.id).all()).results || [];
   const merged = base.filter((s) => !hid.has(s.id)).concat(priv);
-  const groups = groupByCat(merged, meta.order, meta.rename);
+  const gsRows2 = (await env.DB.prepare("SELECT name,sort FROM groups").all()).results || [];
+  const ord2 = Object.assign({}, meta.order || {});
+  gsRows2.forEach((g) => { if (ord2[g.name] == null) ord2[g.name] = g.sort; });
+  const groups = groupByCat(merged, ord2, meta.rename);
   const sk = u.slug || u.username;
   const body = `${searchUI(sk, "搜我的站")}
   <div id="all">${renderGroups(groups)}</div>
