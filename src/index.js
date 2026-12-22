@@ -297,7 +297,7 @@ function html(body, opts = {}) {
       : "");
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);
-  const dlBtns = (user || admin) ? "" : dlList.filter((x) => !Number(x.hidden)).map((x) => `<a href="${esc(x.href)}" aria-label="${esc(x.label || x.name)}">${esc(x.name)}</a>`).join("");
+  const dlBtns = ((user || admin) && !opts.keepDl) ? "" : dlList.filter((x) => !Number(x.hidden)).map((x) => `<a href="${esc(x.href)}" aria-label="${esc(x.label || x.name)}">${esc(x.name)}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -539,7 +539,7 @@ async function pageHome(req, env) {
     ${searchUI("", "搜站名")}
     <div id="all">${renderGroups(groups)}</div>
     ${searchScript()}`;
-  return new Response(html(body, { title: SITE.site_name || "龙龙导航", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: SITE.site_name || "龙龙导航", user, keepDl: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 /* ---------- 读屏下载页 ---------- */
