@@ -12,6 +12,8 @@ export default {
     const p = url.pathname;
     try {
       await loadSettings(env);
+      GLOBAL_UI = await uiOf(env, await adminUidOf(env));
+      GLOBAL_DL = Object.assign(await dlMetaOf(env, await adminUidOf(env)), { href: "/download" });
       if (p === "/") return await pageHome(req, env);
       if (p === "/me") return await pageMe(req, env);
       if (p === "/me/add" && req.method === "POST") return await meAdd(req, env);
@@ -31,6 +33,7 @@ export default {
       if (p === "/login") return await pageLogin(req, env);
       if (p === "/find") return await pageFind(req, env);
       if (p === "/settings") return await pageSettings(req, env);
+      if (p === "/mysite/dlmenu") return await pageDlMenu(req, env);
       if (p === "/mysite") return await pageMySite(req, env);
       if (p === "/settings/export") return await settingsExport(req, env);
       if (p === "/logout") return await doLogout(req, env);
@@ -41,6 +44,15 @@ export default {
       if (p.startsWith("/admin")) return await pageAdmin(req, env, url);
       if (p === "/s" || p.startsWith("/s/")) return notFound();
       if (p === "/u" || p.startsWith("/u/")) return await pageUserPage(req, env, decodeURIComponent(p.slice(3)));
+      if (p.length > 9 && p.endsWith("/download") && !p.slice(1, -9).includes("/")) {
+        const sl = decodeURIComponent(p.slice(1, -9));
+        const u = await env.DB.prepare("SELECT id,slug,username FROM users WHERE slug=? OR username=?").bind(sl, sl).first();
+        if (!u) return notFound();
+        const uid = u.id, href = "/" + encodeURIComponent(u.slug || u.username) + "/download";
+        const ui = await uiOf(env, uid);
+        const dl = Object.assign(await dlMetaOf(env, uid), { href });
+        return await pageDownload(req, env, "u" + uid, ui, dl);
+      }
       if (p.length > 1 && !p.slice(1).includes("/")) return await pageUserPage(req, env, decodeURIComponent(p.slice(1)));
       return notFound();
     } catch (e) {
@@ -171,6 +183,71 @@ async function loadSettings(env) {
   } catch (e) { SITE = { ...DEF_SETTINGS }; }
 }
 
+/* ---------- 外观设置 ---------- */
+const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340 };
+let GLOBAL_UI = { ...DEF_UI };
+let ADMIN_UID = 0;
+
+const HEX_OK = (v) => /^#[0-9a-fA-F]{6}$/.test(v);
+function lumOf(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+function dimHex(hex, f) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((x) => Math.round(x * f));
+  return "#" + ch.map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function adminUidOf(env) {
+  if (ADMIN_UID) return ADMIN_UID;
+  try {
+    const r = await env.DB.prepare("SELECT id FROM users WHERE username=?").bind("jilong1991").first();
+    if (r) ADMIN_UID = r.id;
+  } catch (e) {}
+  return ADMIN_UID;
+}
+
+async function uiOf(env, uid) {
+  const out = { ...DEF_UI };
+  if (!uid) return out;
+  try {
+    const rows = (await env.DB.prepare("SELECT k,v FROM user_settings WHERE user_id=? AND k LIKE 'ui\_%'").bind(uid).all()).results || [];
+    for (const r of rows) {
+      const k = String(r.k).slice(3), v = String(r.v || "").trim();
+      if (k === "font") out.font = [16, 18, 20, 22].includes(Number(v)) ? Number(v) : 18;
+      else if (k === "cm") out.cm = [3, 4, 5].includes(Number(v)) ? Number(v) : 4;
+      else if (k === "cd") out.cd = [4, 5, 6].includes(Number(v)) ? Number(v) : 5;
+      else if (k === "w") out.wrapmax = [900, 1340, 1640].includes(Number(v)) ? Number(v) : 1340;
+      else if (k === "title_c") out.title_c = HEX_OK(v) ? v : "";
+      else if (k === "btn_c") out.btn_c = HEX_OK(v) ? v : "";
+    }
+  } catch (e) {}
+  return out;
+}
+
+function uiStyle(ui) {
+  if (!ui) return "";
+  const p = [];
+  if (ui.title_c) p.push("--title-c:" + ui.title_c + ";");
+  if (ui.btn_c) { p.push("--btn-c:" + ui.btn_c + ";"); p.push("--btn-fg:" + (lumOf(ui.btn_c) > 0.6 ? "#111111" : "#ffffff") + ";"); }
+  if (ui.font) p.push("--base-font:" + ui.font + "px;");
+  if (ui.cm) p.push("--cm:" + ui.cm + ";");
+  if (ui.cd) p.push("--cd:" + ui.cd + ";");
+  if (ui.wrapmax) p.push("--wrapmax:" + ui.wrapmax + "px;");
+  if (!p.length) return "";
+  const dark = ":root{" + p.join("") + "}";
+  const lp = [];
+  if (ui.title_c) lp.push("--title-c:" + (lumOf(ui.title_c) > 0.55 ? dimHex(ui.title_c, 0.45) : ui.title_c) + ";");
+  if (ui.btn_c) {
+    const lb = lumOf(ui.btn_c) > 0.55 ? dimHex(ui.btn_c, 0.4) : ui.btn_c;
+    lp.push("--btn-c:" + lb + ";");
+    lp.push("--btn-fg:" + (lumOf(lb) > 0.55 ? "#111111" : "#ffffff") + ";");
+  }
+  return "<style>" + dark + "body.light{" + lp.join("") + "}</style>";
+}
+
 async function bumpVisit(env) {
   await env.DB.prepare("INSERT INTO stats(day,visits) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET visits=visits+1").bind(today()).run();
 }
@@ -192,6 +269,7 @@ function html(body, opts = {}) {
       ? `<a href="/" aria-label="回到公共库首页">公共库首页</a>
        <a href="/logout" aria-label="退出登录">退出</a>${adminLink}<a href="/mysite" aria-label="网站设置">网站设置</a>`
       : "");
+  const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -205,18 +283,21 @@ ${S.site_icon ? `<link rel="icon" href="${esc(S.site_icon)}">` : ""}
 :root{
   --bg:#121212; --fg:#ffffff; --dim:#b3b3b3; --card:#1d1d1d; --line:#3a3a3a;
   --accent:#ffffff; --accent-fg:#111111; --focus:#ffd166;
+  --title-c:#7fd1a8; --btn-c:#ffd166; --btn-fg:#111111;
+  --base-font:18px; --cm:4; --cd:5; --wrapmax:1340px;
 }
 body.light{
   --bg:#ffffff; --fg:#111111; --dim:#555555; --card:#ffffff; --line:#c8c8c8;
   --accent:#111111; --accent-fg:#ffffff; --focus:#0a58ca;
+  --title-c:#1d6f4a; --btn-c:#7a5200; --btn-fg:#ffffff;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;touch-action:pan-x pan-y;-ms-touch-action:pan-x pan-y}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;font-size:18px;line-height:1.7}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;font-size:var(--base-font);line-height:1.7}
 .wrap{max-width:900px;margin:0 auto;padding:10px 6px}
 @media (min-width:900px){
-  .wrap{max-width:1340px;padding:12px 8px}
-  ul.list{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .wrap{max-width:var(--wrapmax);padding:12px 8px}
+  ul.list{grid-template-columns:repeat(var(--cd),minmax(0,1fr))}
   ul.list li a{font-size:17px;padding:16px 8px;min-height:60px}
   section.cat{padding:24px 20px}
   section.cat h2{font-size:22px}
@@ -226,11 +307,17 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei"
   h1.ptitle{font-size:27px}
   .searchbar input,.searchbar select,.searchbar button{font-size:17px}
   table{font-size:17px}
+  footer.site{font-size:18px}
+  footer.site .footer-custom{font-size:17px}
+  footer.site .footer-icp{font-size:16px}
+  .contact-line{font-size:17px}
+  .footer-quote{font-size:16px}
+  .footer-info{font-size:17px}
+  .social-container svg{width:22px;height:22px}
+  .social-container a{padding:0 12px}
 }
 @media (min-width:1440px){
-  .wrap{max-width:1640px}
-  ul.list{grid-template-columns:repeat(6,minmax(0,1fr))}
-  ul.list li a{font-size:18px;min-height:64px}
+  .wrap{max-width:var(--wrapmax)}
 }
 a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 a:focus,button:focus,input:focus,h2:focus,textarea:focus,select:focus{outline:none}
@@ -242,29 +329,41 @@ header{display:block;padding:8px 6px;border-bottom:1px solid var(--line);positio
 .hdrnav a{display:inline-block;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:14px;text-align:center;text-decoration:none;white-space:nowrap;line-height:1.5}
 .hdrow2{margin-top:8px;overflow-x:auto}
 #themeBtn{min-width:2.6em;padding:6px 10px;font-size:14px}
-button,.btn{font:inherit;background:var(--accent);color:var(--accent-fg);border:none;border-radius:6px;padding:8px 14px;cursor:pointer}
+button,.btn{font:inherit;background:var(--btn-c);color:var(--btn-fg);border:none;border-radius:6px;padding:8px 14px;cursor:pointer}
 button.ghost,.btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}
 #themeBtn{min-width:2.6em;padding:8px 10px}
 .btn{display:inline-block;text-decoration:none}
 section.cat{margin:30px 0;background:var(--card);border-radius:12px;padding:20px 14px}
 .blk{background:var(--card);border-radius:12px;padding:16px 14px;margin:18px 0}
-.blk h2{font-size:18px;margin:0 0 10px}
-section.cat h2{font-size:19px;margin:0 0 16px}
-ul.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.blk h2{font-size:18px;margin:0 0 10px;color:var(--title-c)}
+section.cat h2{font-size:19px;margin:0 0 16px;color:var(--title-c)}
+ul.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--cm),minmax(0,1fr));gap:10px}
 ul.list li{position:relative;display:block}
-ul.list li a{display:block;padding:14px 6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;line-height:1.45;min-height:52px;box-sizing:border-box}
+ul.list li a{color:var(--fg);display:block;padding:14px 6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;line-height:1.45;min-height:52px;box-sizing:border-box}
 ul.list li a:hover,ul.list li a:focus{border-color:var(--accent)}
 ul.list li a span{display:inline-block;white-space:nowrap}
 ul.list li a.marq span{animation:mq var(--dur,4s) ease-in-out infinite alternate}
 @keyframes mq{from{transform:translateX(var(--half,0px))}to{transform:translateX(calc(var(--half,0px) * -1))}}
 ul.list li button{position:absolute;top:1px;right:1px;font-size:12px;padding:1px 5px;border-radius:4px;opacity:.8;line-height:1.4}
 form.card{background:var(--card);border-radius:10px;padding:16px;margin:18px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.tabs a{padding:8px 16px;border-radius:8px;background:var(--card);color:var(--fg);text-decoration:none;font-size:16px;border:1px solid var(--line)}
+.tabs a[aria-current=page]{background:var(--btn-c);color:var(--btn-fg);border-color:var(--btn-c)}
+.dlrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.dlrow input[type=text],.dlrow input:not([type]),.dlrow select{flex:1 1 120px;min-width:90px}
+.dlrow input[type=number]{flex:0 0 90px;width:90px}
+.dlrow .cchk{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.colrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.colrow input[type=color]{width:64px;height:42px;padding:2px;flex:0 0 auto}
+.colrow input[type=text],.colrow input:not([type]){flex:1 1 120px}
+.presets{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 14px}
+.dang{background:var(--line)!important;color:var(--fg)!important}
 form.card label{display:block;margin:12px 0 4px;font-weight:bold}
 form.card input{width:100%;font:inherit;padding:10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 form.card textarea{width:100%;font:inherit;padding:10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);resize:vertical}
 .pghd{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:26px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
 .pghd h2{margin:0;font-size:18px}
-.btn{display:inline-block;padding:9px 14px;border-radius:8px;background:var(--accent);color:var(--accent-fg);text-decoration:none;font-size:16px}
+.btn{display:inline-block;padding:9px 14px;border-radius:8px;background:var(--btn-c);color:var(--btn-fg);text-decoration:none;font-size:16px}
 .adminnav{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0 0 18px}
 .adminnav a{display:inline-block;padding:9px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line);text-decoration:none;color:var(--fg);font-size:16px}
 .adminnav a[aria-current="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
@@ -296,6 +395,7 @@ td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-a
 h1.ptitle{font-size:23px;margin:18px 0 6px}
 p.plead{margin:0 0 14px;font-size:15px;color:var(--dim)}
 </style>
+${uiStyle(opts.ui || GLOBAL_UI)}
 ${extraHead}
 </head>
 <body>
@@ -303,7 +403,7 @@ ${extraHead}
 <header>
   <div class="hdtop">
     <p class="hdtitle"><a href="/">${esc(title)}</a></p>
-    <div class="hdrnav"><a href="/download" aria-label="读屏软件下载入口">下载</a>${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
+    <div class="hdrnav">${dl.hidden ? "" : `<a href="${esc(dl.href)}" aria-label="${esc(dl.label)}">${esc(dl.name)}</a>`}${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}
 </header>
@@ -632,35 +732,81 @@ const DL_ITEMS = [
   { auto: "dianming", plat: "android", name: "点明安卓", ver: "15.12.11", size: "约 67 兆", note: "官网直接给安装包；另有公益版压缩包约 576 兆，去官网下载页选", url: "http://dmbsc.dmrjkj.cn/%E5%BA%94%E7%94%A8%E6%8E%A8%E8%8D%90/%E7%82%B9%E6%98%8E%E6%96%B0%E5%BA%94%E7%94%A8/%E7%82%B9%E6%98%8E%E5%AE%89%E5%8D%9320261211.apk", home: "http://www.dmrjkj.com/software_detail.do?id=1", direct: true },
 ];
 
+/* ---------- 下载条目存储 ---------- */
+let DL_READY = 0;
+
+async function dlEnsure(env) {
+  if (DL_READY) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cats(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, url TEXT, cat INTEGER, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, auto TEXT, direct INTEGER DEFAULT 1)").run();
+  DL_READY = 1;
+}
+
+async function dlSeed(env, owner) {
+  const c1 = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden) VALUES(?,?,?,0)").bind(owner, "Windows 版", 20).run();
+  const c2 = await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden) VALUES(?,?,?,0)").bind(owner, "安卓版", 10).run();
+  const idWin = (c1.meta && c1.meta.last_row_id) || 0;
+  const idAnd = (c2.meta && c2.meta.last_row_id) || 0;
+  let n = DL_ITEMS.length;
+  for (const it of DL_ITEMS) {
+    const cat = it.plat === "win" ? idWin : idAnd;
+    const sort = n--;
+    await env.DB.prepare("INSERT INTO dl_items(owner,name,url,cat,sort,hidden,auto,direct) VALUES(?,?,?,?,?,0,?,?)").bind(owner, it.name, it.url, cat, sort, it.auto || "", it.direct ? 1 : 0).run();
+  }
+}
+
+async function dlLoad(env, owner) {
+  await dlEnsure(env);
+  const q = async () => ([
+    (await env.DB.prepare("SELECT id,name,sort,hidden FROM dl_cats WHERE owner=? ORDER BY sort DESC,id").bind(owner).all()).results || [],
+    (await env.DB.prepare("SELECT id,name,url,cat,sort,hidden,auto,direct FROM dl_items WHERE owner=? ORDER BY sort DESC,id").bind(owner).all()).results || [],
+  ]);
+  let [cats, items] = await q();
+  if (!cats.length) {
+    await dlSeed(env, owner);
+    [cats, items] = await q();
+  }
+  return { cats, items };
+}
+
+let GLOBAL_DL = { name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" };
+
+async function dlMetaOf(env, uid) {
+  const out = { name: "下载", label: "读屏软件下载入口", hidden: false };
+  if (!uid) return out;
+  try {
+    const rows = (await env.DB.prepare("SELECT k,v FROM user_settings WHERE user_id=? AND k IN ('dl_name','dl_label','dl_hidden')").bind(uid).all()).results || [];
+    for (const r of rows) {
+      const v = String(r.v == null ? "" : r.v).trim();
+      if (r.k === "dl_name" && v) out.name = v.slice(0, 6);
+      else if (r.k === "dl_label" && v) out.label = v.slice(0, 30);
+      else if (r.k === "dl_hidden") out.hidden = v === "1";
+    }
+  } catch (e) {}
+  return out;
+}
+
 function dlTile(it) {
   const label = it.direct ? "下载 " + it.name : "打开 " + it.name + " 官网";
   const tgt = it.direct ? "" : ' target="_blank"';
   return `<li><a href="${esc(it.url)}" data-nav="x" data-n="${esc(it.name)}" aria-label="${esc(label)}" rel="noreferrer"${tgt}><span>${esc(it.name)}</span></a></li>`;
 }
 
-async function pageDownload(req, env) {
+async function pageDownload(req, env, owner, uiOpt, dlOpt) {
   const user = await session(req, env, "sid");
   let auto = null;
   try { auto = await env.NAVKV.get(DL_AUTO_KEY, "json"); } catch (e) {}
-  if (!auto) { try { auto = await dlRefresh(env); } catch (e) { console.error("dlRefresh err " + (e && e.message)); auto = null; } }
-  const items = DL_ITEMS.map((it) => {
-    const a = it.auto && auto && auto[it.auto] ? auto[it.auto] : null;
-    if (!a) return it;
-    return Object.assign({}, it, {
-      ver: a.ver || it.ver,
-      size: a.size ? dlSizeText(a.size) : it.size,
-      url: a.url || it.url,
-    });
+  if (!auto) { try { auto = await dlRefresh(env); } catch (e) { auto = null; } }
+  const { cats, items } = await dlLoad(env, owner || "admin");
+  const tilesOf = (catId) => items.filter((x) => x.cat === catId && !Number(x.hidden)).map((x) => {
+    const a = x.auto && auto ? auto[x.auto] : null;
+    return { name: x.name, url: (a && a.url) ? a.url : x.url, direct: Number(x.direct) === 1 };
   });
-  const win = items.filter((x) => x.plat === "win");
-  const and = items.filter((x) => x.plat === "android");
-  const tilesOf = (p) => items.map((it, i) => ({ it, i })).filter((o) => o.it.plat === p).map((o) => dlTile(o.it)).join("");
-  const body = `
-  <h1 class="ptitle">下载各厂读屏</h1>
-  <section class="cat"><h2 data-nav="z">Windows 版</h2><ul class="list">${tilesOf("win")}</ul></section>
-  <section class="cat"><h2 data-nav="z">安卓版</h2><ul class="list">${tilesOf("android")}</ul></section>
-`;
-  return new Response(html(body, { title: "下载各厂读屏", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const secs = cats.filter((c) => !Number(c.hidden))
+    .map((c) => `<section class="cat"><h2 data-nav="z">${esc(c.name)}</h2><ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`)
+    .join("");
+  const body = `<h1 class="ptitle">下载各厂读屏</h1>${secs}`;
+  return new Response(html(body, { title: "下载各厂读屏", user, ui: uiOpt, dl: dlOpt }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 /* ---------- 个人页 ---------- */
@@ -944,6 +1090,7 @@ function mySiteForm(u, msg = "", S = SITE) {
   const val = (k) => esc(us[k] || "");
   return `${msg ? `<div class="msg err">${esc(msg)}</div>` : ""}
   <h2>网站设置</h2>
+  ${tabsBar("basic")}
   <p class="hint">这里的设置只影响你自己的专属站点，改完立即生效。全部留空就跟随全站设置。</p>
   <p class="hint">专属链接：<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
   <form class="card" method="post" action="/mysite">
@@ -993,12 +1140,17 @@ async function pageMySite(req, env) {
   const u0 = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
   if (!u0) return redirect("/logout");
   const okPage = (b, st = 200) => new Response(html(b, { title: "网站设置", user }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const tab = String(new URL(req.url).searchParams.get("tab") || "");
   if (req.method === "GET") {
+    if (tab === "appearance") return await pageAppearance(req, env, u0, user);
+    if (tab === "other") return await pageOther(req, env, u0, user);
     u0.__us = await userSettings(env, u0.id);
     return okPage(mySiteForm(u0, "", SITE));
   }
   const f = await req.formData();
-  if (String(f.get("act") || "") !== "savesite") return okPage(mySiteForm(u0, "操作无效。", SITE), 400);
+  const act0 = String(f.get("act") || "");
+  if (act0 === "savesui") return await pageAppearance(req, env, u0, user, f);
+  if (act0 !== "savesite") return okPage(mySiteForm(u0, "操作无效。", SITE), 400);
 
   const fail = async (m) => { u0.__us = await userSettings(env, u0.id); return okPage(mySiteForm(u0, m, SITE), 400); };
 
@@ -1040,6 +1192,227 @@ async function pageMySite(req, env) {
   u2.__us = await userSettings(env, u0.id);
   return okPage(mySiteForm(u2, "", SITE).replace("<h2>网站设置</h2>", `<h2>网站设置</h2><div class="msg ok">网站设置已保存，前台立即生效。</div>`));
 }
+
+/* ---------- 后台：三标签 ---------- */
+function tabsBar(active) {
+  const items = [["basic", "/mysite", "基本设置"], ["appearance", "/mysite?tab=appearance", "外观设置"], ["other", "/mysite?tab=other", "其他设置"]];
+  return '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
+}
+
+const UI_PRESET = { green: ["#7fd1a8", "#ffd166"], mono: ["#ffffff", "#ffffff"], sky: ["#8fcaff", "#ffd666"] };
+
+function pageAppearanceForm(u0, msg) {
+  const us = u0.__us || {};
+  const t = us.ui_title_c || "", b = us.ui_btn_c || "";
+  let preset = "custom";
+  for (const k of Object.keys(UI_PRESET)) {
+    if (UI_PRESET[k][0].toLowerCase() === String(t).toLowerCase() && UI_PRESET[k][1].toLowerCase() === String(b).toLowerCase()) preset = k;
+  }
+  const tv = HEX_OK(t) ? t : "#7fd1a8", bv = HEX_OK(b) ? b : "#ffd166";
+  const optSel = (nm, label, pairs, v) => '<label for="ap_' + nm + '">' + label + '</label><select id="ap_' + nm + '" name="' + nm + '">' +
+    pairs.map((p) => '<option value="' + p[0] + '"' + (String(v) === String(p[0]) ? " selected" : "") + ">" + p[1] + "</option>").join("") + "</select>";
+  const radio = (v, txt) => '<label><input type="radio" name="preset" value="' + v + '"' + (preset === v ? " checked" : "") + "> " + txt + "</label>";
+  return `${msg ? `<div class="msg ok">${esc(msg)}</div>` : ""}
+  <h2>网站设置</h2>
+  ${tabsBar("appearance")}
+  <p class="hint">这里的设置只影响你自己的专属站点，改完立即生效。</p>
+  <form class="card" method="post" action="/mysite?tab=appearance">
+    <input type="hidden" name="act" value="savesui">
+    <h3>配色</h3>
+    <p class="hint">先挑一个预设，或者在下面自己选颜色，取色器点一下就能取，也可以直接填色号。</p>
+    <div class="presets">${radio("green", "绿配黄（默认）")}${radio("mono", "黑白")}${radio("sky", "天蓝配暖黄")}${radio("custom", "自定义")}</div>
+    <label for="ap_title">栏目标题颜色（十六进制色号）</label>
+    <div class="colrow"><input type="color" id="ap_title_c" value="${tv}" aria-label="用取色器选栏目标题颜色"><input id="ap_title" name="title_c" value="${esc(t)}" maxlength="7" placeholder="例如 #7fd1a8"></div>
+    <label for="ap_btn">按钮和格子的强调颜色（十六进制色号）</label>
+    <div class="colrow"><input type="color" id="ap_btn_c" value="${bv}" aria-label="用取色器选按钮颜色"><input id="ap_btn" name="btn_c" value="${esc(b)}" maxlength="7" placeholder="例如 #ffd166"></div>
+    <p class="hint">色号留空就跟随全站的颜色。</p>
+    <h3>字号和格子</h3>
+    ${optSel("font", "正文字号", [["", "默认 18 号"], ["16", "16 号（小）"], ["18", "18 号"], ["20", "20 号（大）"], ["22", "22 号（特大）"]], us.ui_font || "")}
+    ${optSel("cm", "手机上一行显示几个格子", [["", "默认 4 个"], ["3", "3 个"], ["4", "4 个"], ["5", "5 个"]], us.ui_cm || "")}
+    ${optSel("cd", "电脑上一行显示几个格子", [["", "默认 5 个"], ["4", "4 个"], ["5", "5 个"], ["6", "6 个"]], us.ui_cd || "")}
+    ${optSel("w", "电脑上页面最大宽度", [["", "默认 1340"], ["900", "900（窄）"], ["1340", "1340（标准）"], ["1640", "1640（宽）"]], us.ui_w || "")}
+    <p><button type="submit">保存外观设置</button></p>
+  </form>
+  <form class="card" method="post" action="/mysite?tab=appearance" onsubmit="return confirm('确定把外观恢复成全站默认吗？')">
+    <input type="hidden" name="act" value="savesui">
+    <input type="hidden" name="reset" value="1">
+    <p><button type="submit" class="dang">恢复默认外观</button></p>
+  </form>
+  <script>
+  (function(){
+    function bind(cid, tid){
+      var c=document.getElementById(cid), t=document.getElementById(tid);
+      if(!c||!t) return;
+      t.addEventListener('input', function(){ var v=t.value.trim(); if(/^#[0-9a-fA-F]{6}$/.test(v)) c.value=v; });
+      c.addEventListener('input', function(){ t.value=c.value; });
+      c.addEventListener('change', function(){ t.value=c.value; });
+    }
+    bind('ap_title_c','ap_title'); bind('ap_btn_c','ap_btn');
+    var P={green:['#7fd1a8','#ffd166'],mono:['#ffffff','#ffffff'],sky:['#8fcaff','#ffd666']};
+    var rs=[].slice.call(document.querySelectorAll('input[name=preset]'));
+    rs.forEach(function(r){ r.addEventListener('change', function(){
+      if(!P[r.value]) return;
+      document.getElementById('ap_title_c').value=P[r.value][0];
+      document.getElementById('ap_title').value=P[r.value][0];
+      document.getElementById('ap_btn_c').value=P[r.value][1];
+      document.getElementById('ap_btn').value=P[r.value][1];
+    }); });
+  })();
+  </script>`;
+}
+
+async function pageAppearance(req, env, u0, user, form) {
+  const ok = (b, st = 200) => new Response(html(b, { title: "外观设置", user }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const load = async () => { u0.__us = await userSettings(env, u0.id); return u0; };
+  const f = form || (req.method === "GET" ? null : await req.formData());
+  if (!f) { await load(); return ok(pageAppearanceForm(u0, "")); }
+  const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
+  if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, ""), 400); }
+  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w"];
+  const setK = async (k, v) => {
+    if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
+    else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(u0.id, k).run();
+  };
+  if (g("reset") === "1") {
+    for (const k of UIK) await setK(k, "");
+    await load();
+    return ok(pageAppearanceForm(u0, "外观已恢复默认。"));
+  }
+  let tc = HEX_OK(g("title_c")) ? g("title_c") : "", bc = HEX_OK(g("btn_c")) ? g("btn_c") : "";
+  const preset = g("preset");
+  if (UI_PRESET[preset]) { tc = UI_PRESET[preset][0]; bc = UI_PRESET[preset][1]; }
+  const font = [16, 18, 20, 22].includes(Number(g("font"))) ? String(Number(g("font"))) : "";
+  const cm = [3, 4, 5].includes(Number(g("cm"))) ? String(Number(g("cm"))) : "";
+  const cd = [4, 5, 6].includes(Number(g("cd"))) ? String(Number(g("cd"))) : "";
+  const w = [900, 1340, 1640].includes(Number(g("w"))) ? String(Number(g("w"))) : "";
+  await setK("ui_title_c", tc); await setK("ui_btn_c", bc);
+  await setK("ui_font", font); await setK("ui_cm", cm); await setK("ui_cd", cd); await setK("ui_w", w);
+  await load();
+  return ok(pageAppearanceForm(u0, "外观设置已保存，前台立即生效。"));
+}
+
+function pageOtherForm() {
+  return `<h2>网站设置</h2>
+  ${tabsBar("other")}
+  <div class="card">
+    <h3>首页下载菜单</h3>
+    <p class="hint">首页页头那个下载入口，名字、读屏怎么念、里面有哪些分组和读屏软件，都在这个设置里改。</p>
+    <p><a class="btn" href="/mysite/dlmenu" data-nav="x" aria-label="打开首页下载菜单设置">首页下载菜单设置</a></p>
+  </div>`;
+}
+
+async function pageOther(req, env, u0, user) {
+  return new Response(html(pageOtherForm(), { title: "其他设置", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+}
+async function pageDlMenu(req, env) {
+  const user = await session(req, env, "sid");
+  if (!user) return redirect("/login");
+  const u0 = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
+  if (!u0) return redirect("/logout");
+  const auid = await adminUidOf(env);
+  const owner = auid && u0.id === auid ? "admin" : "u" + u0.id;
+  await dlEnsure(env);
+  if (req.method !== "GET") {
+    const f = await req.formData();
+    const act = String(f.get("act") || "");
+    const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
+    const num = (k) => { const n = Number(g(k)); return Number.isFinite(n) ? Math.round(n) : 0; };
+    const setK = async (k, v) => {
+      if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
+      else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(u0.id, k).run();
+    };
+    if (act === "savedl") {
+      await setK("dl_hidden", g("dl_hidden") === "1" ? "1" : "");
+      await setK("dl_name", g("dl_name").slice(0, 6));
+      await setK("dl_label", g("dl_label").slice(0, 30));
+    } else if (act === "dlcat_add") {
+      const nm = g("name").slice(0, 20);
+      if (nm) await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden) VALUES(?,?,?,0)").bind(owner, nm, num("sort")).run();
+    } else if (act === "dlcat_upd") {
+      const nm = g("name").slice(0, 20);
+      if (nm) await env.DB.prepare("UPDATE dl_cats SET name=?,sort=?,hidden=? WHERE id=? AND owner=?").bind(nm, num("sort"), g("hidden") === "1" ? 1 : 0, num("id"), owner).run();
+    } else if (act === "dlcat_del") {
+      await env.DB.prepare("DELETE FROM dl_items WHERE owner=? AND cat=?").bind(owner, num("id")).run();
+      await env.DB.prepare("DELETE FROM dl_cats WHERE owner=? AND id=?").bind(owner, num("id")).run();
+    } else if (act === "dlitem_add") {
+      const nm = g("name").slice(0, 20), url = g("url").slice(0, 300), cat = num("cat");
+      if (nm && url && /^(https?:\/\/)/i.test(url)) {
+        await env.DB.prepare("INSERT INTO dl_items(owner,name,url,cat,sort,hidden,auto,direct) VALUES(?,?,?,?,?,?,?,?)").bind(owner, nm, url, cat, num("sort"), g("hidden") === "1" ? 1 : 0, "", g("direct") === "1" ? 1 : 0).run();
+      }
+    } else if (act === "dlitem_upd") {
+      const nm = g("name").slice(0, 20), url = g("url").slice(0, 300), cat = num("cat");
+      if (nm && url && /^(https?:\/\/)/i.test(url)) {
+        await env.DB.prepare("UPDATE dl_items SET name=?,url=?,cat=?,sort=?,hidden=?,direct=? WHERE id=? AND owner=?").bind(nm, url, cat, num("sort"), g("hidden") === "1" ? 1 : 0, g("direct") === "1" ? 1 : 0, num("id"), owner).run();
+      }
+    } else if (act === "dlitem_del") {
+      await env.DB.prepare("DELETE FROM dl_items WHERE owner=? AND id=?").bind(owner, num("id")).run();
+    }
+    return Response.redirect(new URL("/mysite/dlmenu", req.url).toString(), 303);
+  }
+  const us = await userSettings(env, u0.id);
+  const { cats, items } = await dlLoad(env, owner);
+  const href = owner === "admin" ? "/download" : "/" + encodeURIComponent(u0.slug || u0.username) + "/download";
+  const catOpts = (sel) => cats.map((c) => '<option value="' + c.id + '"' + (Number(sel) === Number(c.id) ? " selected" : "") + ">" + esc(c.name) + "</option>").join("");
+  const catRows = cats.map((c) => `<form class="dlrow" method="post" action="/mysite/dlmenu">
+      <input type="hidden" name="id" value="${c.id}">
+      <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
+      <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越大越靠前">
+      <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
+      <button name="act" value="dlcat_upd">保存</button>
+      <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的读屏会一起删掉。')">删除</button>
+    </form>`).join("");
+  const itemRows = items.map((it) => `<form class="dlrow" method="post" action="/mysite/dlmenu">
+      <input type="hidden" name="id" value="${it.id}">
+      <input name="name" value="${esc(it.name)}" aria-label="读屏名称" maxlength="20" required>
+      <input name="url" value="${esc(it.url)}" aria-label="下载网址" maxlength="300">
+      <select name="cat" aria-label="所属分组">${catOpts(it.cat)}</select>
+      <input name="sort" type="number" value="${it.sort}" aria-label="排序，数字越大越靠前">
+      <label class="cchk"><input type="checkbox" name="direct" value="1"${Number(it.direct) ? " checked" : ""}> 直接下载</label>
+      <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(it.hidden) ? " checked" : ""}> 隐藏</label>
+      <button name="act" value="dlitem_upd">保存</button>
+      <button name="act" value="dlitem_del" class="dang" onclick="return confirm('确定删除“${esc(it.name)}”吗？')">删除</button>
+    </form>`).join("");
+  const body = `<h2>首页下载菜单设置</h2>
+  ${tabsBar("other")}
+  <p class="hint"><a href="/mysite?tab=other">返回其他设置</a>　　预览：<a href="${esc(href)}" target="_blank" rel="noopener">${esc(href)}</a></p>
+  <form class="card" method="post" action="/mysite/dlmenu">
+    <input type="hidden" name="act" value="savedl">
+    <h3>首页那个下载按钮</h3>
+    <label><input type="checkbox" name="dl_hidden" value="1"${us.dl_hidden === "1" ? " checked" : ""}> 隐藏首页的下载按钮</label>
+    <label for="dl_name">按钮名称（屏幕上显示的字，最多 6 个）</label>
+    <input id="dl_name" name="dl_name" maxlength="6" value="${esc(us.dl_name || "")}" placeholder="默认“下载”">
+    <label for="dl_label">读屏描述（读屏念出来的名字，最多 30 个字）</label>
+    <input id="dl_label" name="dl_label" maxlength="30" value="${esc(us.dl_label || "")}" placeholder="默认“读屏软件下载入口”">
+    <p><button type="submit">保存</button></p>
+  </form>
+  <div class="card">
+    <h3>分组管理</h3>
+    <p class="hint">分组就是下载页里的栏目，排序数字越大越靠前。</p>
+    ${catRows || '<p class="hint">还没有分组，先新增一个。</p>'}
+    <form class="dlrow" method="post" action="/mysite/dlmenu">
+      <input type="hidden" name="act" value="dlcat_add">
+      <input name="name" placeholder="新分组名称" aria-label="新分组名称" maxlength="20" required>
+      <input name="sort" type="number" value="0" aria-label="新分组排序，数字越大越靠前">
+      <button type="submit">新增分组</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>内容管理</h3>
+    <p class="hint">一条就是一个读屏软件格子。排序数字越大越靠前。</p>
+    ${itemRows || '<p class="hint">还没有读屏。</p>'}
+    <form class="dlrow" method="post" action="/mysite/dlmenu">
+      <input type="hidden" name="act" value="dlitem_add">
+      <input name="name" placeholder="读屏名称，例如 NVDA" aria-label="新读屏名称" maxlength="20" required>
+      <input name="url" placeholder="下载网址" aria-label="新读屏下载网址" maxlength="300" required>
+      <select name="cat" aria-label="新读屏所属分组">${catOpts(cats.length ? cats[0].id : 0)}</select>
+      <input name="sort" type="number" value="0" aria-label="新读屏排序">
+      <label class="cchk"><input type="checkbox" name="direct" value="1" checked> 直接下载</label>
+      <button type="submit">添加</button>
+    </form>
+  </div>`;
+  return new Response(html(body, { title: "首页下载菜单设置", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+}
+
 
 function settingsForm(u, msg = "") {
   const slug = u.slug || u.username;
@@ -1254,7 +1627,9 @@ async function pageUserPage(req, env, key) {
   <div id="all">${renderGroups(groups)}</div>
   ${searchScript()}`;
   const S = await siteFor(env, u.id);
-  return new Response(html(body, { title: S.site_name, site: S }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const ui = await uiOf(env, u.id);
+  const dl = Object.assign(await dlMetaOf(env, u.id), { href: "/" + encodeURIComponent(sk) + "/download" });
+  return new Response(html(body, { title: S.site_name, site: S, ui, dl }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 async function pageShare(req, env, token) {
