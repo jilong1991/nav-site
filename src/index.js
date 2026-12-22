@@ -288,12 +288,12 @@ function html(body, opts = {}) {
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
   const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" aria-label="进入后台管理">后台</a>` : "";
   const setLink = user ? `<a href="/settings" aria-label="用户设置">用户设置</a>` : "";
-  const loginLink = (user || admin) ? "" : `<a href="/login" aria-label="登录">登录</a>`;
+  const loginLink = (user || admin) ? `<a href="/logout" aria-label="退出登录">退出</a>` : `<a href="/login" aria-label="登录">登录</a>`;
   const navRow = admin
     ? `<a href="/" aria-label="切换到前台网站">切换前台</a>`
     : (user
       ? `<a href="/" aria-label="回到公共库首页">公共库首页</a>
-       <a href="/logout" aria-label="退出登录">退出</a>${adminLink}<a href="/mysite" aria-label="网站设置">网站设置</a>`
+       ${adminLink}<a href="/mysite" aria-label="网站设置">网站设置</a>`
       : "");
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);
