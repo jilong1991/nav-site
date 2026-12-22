@@ -287,15 +287,6 @@ td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-a
 #live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 h1.ptitle{font-size:23px;margin:18px 0 6px}
 p.plead{margin:0 0 14px;font-size:15px;color:var(--dim)}
-.dlrow{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--line);padding:14px 2px}
-.dlrow:last-child{border-bottom:none}
-.dlinfo{min-width:0;flex:1 1 auto}
-a.dlname{font-size:18px;font-weight:bold;color:var(--fg);text-decoration:underline;text-underline-offset:4px;display:inline-block;padding:3px 0}
-a.dlname:hover,a.dlname:focus{color:var(--accent)}
-.dlmeta{display:block;font-size:14px;color:var(--dim);margin-top:2px}
-.dlnote{margin:5px 0 0;font-size:14px;color:var(--dim);line-height:1.6}
-.dlbtn{flex:0 0 auto;align-self:center;min-height:46px;min-width:88px;padding:10px 14px;border-radius:10px;background:var(--accent);color:var(--accent-fg);text-decoration:none;font-size:16px;font-weight:bold;display:inline-flex;align-items:center;justify-content:center;text-align:center}
-.dlbtn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}
 </style>
 ${extraHead}
 </head>
@@ -633,23 +624,11 @@ const DL_ITEMS = [
   { auto: "dianming", plat: "android", name: "点明安卓", ver: "15.12.11", size: "约 67 兆", note: "官网直接给安装包；另有公益版压缩包约 576 兆，去官网下载页选", url: "http://dmbsc.dmrjkj.cn/%E5%BA%94%E7%94%A8%E6%8E%A8%E8%8D%90/%E7%82%B9%E6%98%8E%E6%96%B0%E5%BA%94%E7%94%A8/%E7%82%B9%E6%98%8E%E5%AE%89%E5%8D%9320261211.apk", home: "http://www.dmrjkj.com/software_detail.do?id=1", direct: true },
 ];
 
-function dlRow(it, idx) {
-  const plat = it.plat === "win" ? "Windows 版" : "安卓版";
+function dlTile(it, idx) {
   const k = Number(idx) + 1;
-  const meta = [plat, it.ver, it.size].filter(Boolean).join(" · ");
-  const label = (it.direct ? "下载 " : "打开 ") + it.name + "，" + meta + "，快捷键 Alt 加 " + k;
+  const label = it.direct ? "下载 " + it.name : "打开 " + it.name + " 官网";
   const tgt = it.direct ? "" : ' target="_blank"';
-  const btn = it.direct
-    ? `<a class="dlbtn" data-k="${k}" data-n="${esc(it.name)}" href="${esc(it.url)}" rel="noreferrer" aria-label="${esc(label)}">下载</a>`
-    : `<a class="dlbtn ghost" data-k="${k}" data-n="${esc(it.name)}" href="${esc(it.url)}" rel="noreferrer" aria-label="${esc(label)}"${tgt}>去官网</a>`;
-  return `<div class="dlrow">
-    <div class="dlinfo">
-      <a class="dlname" href="${esc(it.url)}" rel="noreferrer" aria-label="${esc(label)}"${tgt}>${esc(it.name)}</a>
-      <span class="dlmeta">${esc(meta)} · 快捷键 Alt ${k}</span>
-      <p class="dlnote">${esc(it.note)}</p>
-    </div>
-    ${btn}
-  </div>`;
+  return `<li><a href="${esc(it.url)}" data-k="${k}" data-n="${esc(it.name)}" aria-label="${esc(label)}" rel="noreferrer"${tgt}><span>${esc(it.name)}</span></a></li>`;
 }
 
 const DL_KEYS = `<script>
@@ -657,7 +636,7 @@ const DL_KEYS = `<script>
   document.addEventListener('keydown', function(e){
     if(!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     var m = /^[1-9]$/.exec(e.key || ''); if(!m) return;
-    var a = document.querySelector('.dlbtn[data-k="' + m[0] + '"]'); if(!a) return;
+    var a = document.querySelector('ul.list a[data-k="' + m[0] + '"]'); if(!a) return;
     e.preventDefault();
     var live = document.getElementById('live');
     if (live) live.textContent = '正在打开 ' + (a.getAttribute('data-n') || '');
@@ -683,18 +662,11 @@ async function pageDownload(req, env) {
   });
   const win = items.filter((x) => x.plat === "win");
   const and = items.filter((x) => x.plat === "android");
-  const rowsOf = (p) => items.map((it, i) => ({ it, i })).filter((o) => o.it.plat === p).map((o) => dlRow(o.it, o.i)).join("");
-  const stamp = auto && auto.at
-    ? `<p class="hint">NVDA、天坦、解说、点明的版本和大小每天自动核对一次，最近一次核对是 ${esc(dlDay(auto.at))}。</p>`
-    : `<p class="hint">NVDA、天坦、解说、点明的版本和大小每天自动核对一次。</p>`;
+  const tilesOf = (p) => items.map((it, i) => ({ it, i })).filter((o) => o.it.plat === p).map((o) => dlTile(o.it, o.i)).join("");
   const body = `
   <h1 class="ptitle">下载各厂读屏</h1>
-  <p class="plead">共 ${items.length} 个：Windows 版 ${win.length} 个，安卓版 ${and.length} 个。点软件名或者右边的下载按钮都能直接下。安装包都来自各家官方渠道，我们不转存、不改包，授权和收费问题请找各家官方。</p>
-  <p class="plead">键盘快捷键：按住 Alt 再按数字 1 到 8，按顺序对应下面这八个，按一下就下载（阳光那条会打开官网）。</p>
-  <section class="cat"><h2>Windows 版</h2>${rowsOf("win")}</section>
-  <section class="cat"><h2>安卓版</h2>${rowsOf("android")}</section>
-  ${stamp}
-  <p class="hint">Windows 装好后按 Insert 键就能出声；安卓装完要到系统设置里把读屏服务打开，不同手机的开关名字不一样。</p>
+  <section class="cat"><h2>Windows 版</h2><ul class="list">${tilesOf("win")}</ul></section>
+  <section class="cat"><h2>安卓版</h2><ul class="list">${tilesOf("android")}</ul></section>
   ${DL_KEYS}`;
   return new Response(html(body, { title: "下载各厂读屏", user }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
