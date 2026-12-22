@@ -287,13 +287,13 @@ function html(body, opts = {}) {
   const mailHref = S.mail_url ? (/^mailto:/i.test(S.mail_url) ? S.mail_url : "mailto:" + S.mail_url) : "";
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
   const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" aria-label="进入后台管理">后台</a>` : "";
-  const setLink = user ? `<a href="/settings" aria-label="用户设置">用户</a>` : "";
+  const setLink = user ? `<a href="/settings" aria-label="设置">设置</a>` : "";
   const loginLink = (user || admin) ? "" : `<a href="/login" aria-label="登录">登录</a>`;
   const navRow = admin
     ? `<a href="/" aria-label="切换到前台网站">切换前台</a>`
     : (user
       ? `<a href="/" aria-label="回到公共库首页">公共库首页</a>
-       ${adminLink}<a href="/mysite" aria-label="网站设置">网站设置</a>`
+       ${adminLink}`
       : "");
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);
@@ -1215,9 +1215,14 @@ async function pageMySite(req, env) {
 }
 
 /* ---------- 后台：三标签 ---------- */
+function topTabs(active) {
+  const items = [["user", "/settings", "用户设置"], ["site", "/mysite", "网站设置"]];
+  return '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
+}
+
 function tabsBar(active) {
   const items = [["basic", "/mysite", "基本设置"], ["appearance", "/mysite?tab=appearance", "外观设置"], ["other", "/mysite?tab=other", "其他设置"], ["pages", "/mysite?tab=pages", "页面管理"]];
-  return '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
+  return topTabs("site") + '<div class="tabs">' + items.map((it) => '<a href="' + it[1] + '" data-nav="z"' + (active === it[0] ? ' aria-current="page"' : "") + ">" + it[2] + "</a>").join("") + "</div>";
 }
 
 const UI_PRESET = { green: ["#7fd1a8", "#ffd166"], mono: ["#ffffff", "#ffffff"], sky: ["#8fcaff", "#ffd666"] };
@@ -1882,6 +1887,7 @@ function settingsForm(u, msg = "") {
   const link = SITE_ORIGIN + "/" + encodeURIComponent(slug);
   return `${msg ? `<div class="msg err">${esc(msg)}</div>` : ""}
   <h2>用户设置</h2>
+  ${topTabs("user")}
   <div class="card">
     <h3>我的专属站点</h3>
     <p class="hint">链接：<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
