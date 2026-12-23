@@ -206,6 +206,36 @@ async function loadSettings(env) {
   } catch (e) { SITE = { ...DEF_SETTINGS }; }
 }
 
+/* ---------- 邮件发信（Resend） ---------- */
+async function mailCfg(env) {
+  try {
+    const r = await env.DB.prepare("SELECT k,v FROM settings WHERE k IN ('resend_key','mail_from')").all();
+    const o = {};
+    for (const row of (r.results || [])) o[row.k] = row.v;
+    return { key: o.resend_key || "", from: o.mail_from || "" };
+  } catch (e) { return { key: "", from: "" }; }
+}
+
+async function sendMail(env, to, subject, body) {
+  const c = await mailCfg(env);
+  if (!c.key) return { ok: false, err: "还没填 Resend 的 API Key。" };
+  if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { ok: false, err: "收件邮箱格式不对。" };
+  const from = c.from || "龙龙导航 <noreply@de5.net>";
+  const escH = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const htmlBody = /<\w+[^>]*>/.test(String(body)) ? String(body)
+    : '<div style="font-family:system-ui,\'Microsoft YaHei\',sans-serif;font-size:16px;line-height:1.75;color:#222">' + escH(body).replace(/\n/g, "<br>") + "</div>";
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { "authorization": "Bearer " + c.key, "content-type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject, html: htmlBody })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, err: (j && (j.message || j.error)) || ("HTTP " + r.status) };
+    return { ok: true, id: (j && j.id) || "" };
+  } catch (e) { return { ok: false, err: (e && e.message) || String(e) }; }
+}
+
 /* ---------- 外观设置 ---------- */
 const CSS_VER = "bd1be3b2";
 const SITE_CSS = "\n:root{\n  --bg:#121212; --fg:#ffffff; --dim:#b3b3b3; --card:#1d1d1d; --line:#3a3a3a;\n  --accent:#ffffff; --accent-fg:#111111; --focus:#ffd166;\n  --title-c:#7fd1a8; --btn-c:#ffd166; --btn-fg:#111111;\n  --base-font:18px; --cm:4; --cd:5; --wrapmax:1340px;\n}\nbody.light{\n  --bg:#ffffff; --fg:#111111; --dim:#555555; --card:#ffffff; --line:#c8c8c8;\n  --accent:#111111; --accent-fg:#ffffff; --focus:#0a58ca;\n  --title-c:#1d6f4a; --btn-c:#7a5200; --btn-fg:#ffffff;\n}\n*{box-sizing:border-box}\nhtml{-webkit-text-size-adjust:100%;touch-action:pan-x pan-y;-ms-touch-action:pan-x pan-y}\nbody{margin:0;background:var(--bg);color:var(--fg);font-family:\"Microsoft YaHei\",\"PingFang SC\",\"Noto Sans CJK SC\",sans-serif;font-size:var(--base-font);line-height:1.7}\n.wrap{max-width:900px;margin:0 auto;padding:10px 6px}\n@media (min-width:900px){\n  .wrap{max-width:var(--wrapmax);padding:12px 8px}\n  ul.list{grid-template-columns:repeat(var(--cd),minmax(0,1fr))}\n  ul.list li a{font-size:var(--item-size-d,17px);padding:16px 8px;min-height:60px}\n  section.cat{padding:24px 20px}\n  section.cat h2{font-size:22px}\n  .hdtitle{font-size:17px}\n  .hdrnav a,#themeBtn{font-size:16px;padding:8px 12px}\n  .hint,p.plead{font-size:17px}\n  h1.ptitle{font-size:27px}\n  .searchbar input,.searchbar select,.searchbar button{font-size:17px}\n  table{font-size:17px}\n  footer.site{font-size:18px}\n  footer.site .footer-custom{font-size:17px}\n  footer.site .footer-icp{font-size:16px}\n  .contact-line{font-size:17px}\n  .footer-quote{font-size:16px}\n  .footer-info{font-size:17px}\n  .social-container svg{width:22px;height:22px}\n  .social-container a{padding:0 12px}\n}\n@media (min-width:1440px){\n  .wrap{max-width:var(--wrapmax)}\n}\na{color:var(--accent);text-decoration:underline;text-underline-offset:3px}\na:focus,button:focus,input:focus,h2:focus,textarea:focus,select:focus{outline:none}\nheader{display:block;padding:8px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;background:var(--bg)}\n.hdtop{display:flex;justify-content:space-between;align-items:center;gap:8px}\n.hdtitle{font-size:15px;font-weight:bold;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.hdtitle a{color:var(--fg);text-decoration:none}\n.hdrnav{display:flex;gap:6px;align-items:center;flex-wrap:nowrap;flex:0 0 auto}\n.hdrnav a{display:inline-block;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:14px;text-align:center;text-decoration:none;white-space:nowrap;line-height:1.5}\n.hdrow2{margin-top:8px;overflow-x:auto}\n#themeBtn{min-width:2.6em;padding:6px 10px;font-size:14px}\nbutton,.btn{font:inherit;background:var(--btn-c);color:var(--btn-fg);border:none;border-radius:6px;padding:8px 14px;cursor:pointer}\nbutton.ghost,.btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}\n#themeBtn{min-width:2.6em;padding:8px 10px}\n.btn{display:inline-block;text-decoration:none}\nsection.cat{margin:30px 0;background:var(--card);border-radius:12px;padding:20px 14px}\n.blk{background:var(--card);border-radius:12px;padding:16px 14px;margin:18px 0}\n.blk h2{font-size:18px;margin:0 0 10px;color:var(--title-c)}\nsection.cat h2{font-size:19px;margin:0 0 16px;color:var(--title-c);text-align:var(--h2-align,left)}\nul.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--cm),minmax(0,1fr));gap:10px}\nul.list li{position:relative;display:block}\nul.list li a{color:var(--fg);display:block;padding:14px 6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--item-size-m,14px);line-height:1.45;min-height:52px;box-sizing:border-box}\nul.list li a:hover,ul.list li a:focus{border-color:var(--accent)}\nul.list li a span{display:inline-block;white-space:nowrap}\nul.list li a.marq span{animation:mq var(--dur,4s) ease-in-out infinite alternate}\n@keyframes mq{from{transform:translateX(var(--half,0px))}to{transform:translateX(calc(var(--half,0px) * -1))}}\nul.list li button{position:absolute;top:1px;right:1px;font-size:12px;padding:1px 5px;border-radius:4px;opacity:.8;line-height:1.4}\nform.card{background:var(--card);border-radius:10px;padding:16px;margin:18px 0}\n.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}\n.tabs a{padding:8px 16px;border-radius:8px;background:var(--card);color:var(--fg);text-decoration:none;font-size:16px;border:1px solid var(--line)}\n.tabs a[aria-current=page]{background:var(--btn-c);color:var(--btn-fg);border-color:var(--btn-c)}\n.dlrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}\n.dlrow input[type=text],.dlrow input:not([type]),.dlrow select{flex:1 1 120px;min-width:90px}\n.dlrow input[type=number]{flex:0 0 90px;width:90px}\n.dlrow .cchk{display:flex;align-items:center;gap:6px;flex:0 0 auto}\n.colrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}\n.colrow input[type=color]{width:64px;height:42px;padding:2px;flex:0 0 auto}\n.colrow input[type=text],.colrow input:not([type]){flex:1 1 120px}\n.presets{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 14px}\n.dang{background:var(--line)!important;color:var(--fg)!important}\nform.card label{display:block;margin:12px 0 4px;font-weight:bold}\nform.card input{width:100%;font:inherit;padding:10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}\nform.card textarea{width:100%;font:inherit;padding:10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);resize:vertical}\n.pghd{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:26px 0 10px;padding-top:14px;border-top:1px solid var(--line)}\n.pghd h2{margin:0;font-size:18px}\n.btn{display:inline-block;padding:9px 14px;border-radius:8px;background:var(--btn-c);color:var(--btn-fg);text-decoration:none;font-size:16px}\n.adminnav{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0 0 18px}\n.adminnav a{display:inline-block;padding:9px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line);text-decoration:none;color:var(--fg);font-size:16px}\n.adminnav a[aria-current=\"true\"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}\n.hint{color:var(--dim);font-size:15px}\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}\nfooter.site .footer-custom{margin:8px 0 0;font-size:14px;line-height:1.7}\nfooter.site .footer-icp{margin:8px 0 0;text-align:center;font-size:13px}\nfooter.site .footer-icp a{color:var(--dim)}\nfooter.site{margin-top:36px;padding-top:12px;border-top:1px solid var(--line);color:var(--dim);font-size:15px}\n.social-container{display:flex;justify-content:center;align-items:center;margin:0;padding-bottom:12px}\n.social-container a{display:inline-flex;align-items:center;justify-content:center;padding:0 10px;color:var(--dim);text-decoration:none}\n.social-container a:hover,.social-container a:focus{color:var(--accent)}\n.social-container svg{width:18px;height:18px;fill:currentColor;display:block}\n.contact-line{font-size:14px;margin:0;text-align:center;color:var(--dim)}\n.footer-quote{font-size:13px;margin:0;line-height:1.9;text-align:center}\n.footer-quote .q{color:var(--accent)}\n.footer-info{font-size:14px;margin:6px 0 0;text-align:center;color:var(--dim)}\n.searchbar{display:flex;gap:8px;margin:12px 0}\n.searchbar input{flex:1 1 auto;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);min-width:0}\n.searchbar select{font:inherit;font-size:15px;padding:10px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);flex:0 0 auto}\n.searchbar button{padding:10px 14px;flex:0 0 auto}\n.msg{padding:12px 14px;border-radius:8px;margin:14px 0;border:1px solid var(--line)}\n.err{border-color:#c0392b}\n.ok{border-color:var(--accent)}\n.vcode{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}\ntable{width:100%;border-collapse:collapse}\ntd,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}\n#live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}\nh1.ptitle{font-size:23px;margin:18px 0 6px}\np.plead{margin:0 0 14px;font-size:15px;color:var(--dim)}\n";
@@ -2671,6 +2701,16 @@ async function pageAdmin(req, env, url) {
       const pid = Number(form.get("page") || 0), to = "u" + Number(form.get("to") || 0);
       const r = pid ? await copyDlPage(env, "admin", pid, to) : "没选源页面。";
       return redirect("/admin?v=other&msg=" + encodeURIComponent(r));
+    } else if (act === "setmail") {
+      const mk = String(form.get("resend_key") || "").trim();
+      const mf = String(form.get("mail_from") || "").trim();
+      if (mk) await env.DB.prepare("INSERT INTO settings(k,v) VALUES('resend_key',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(mk).run();
+      await env.DB.prepare("INSERT INTO settings(k,v) VALUES('mail_from',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(mf).run();
+      return redirect("/admin?v=settings&msg=" + encodeURIComponent("邮件设置已保存。"));
+    } else if (act === "mailtest") {
+      const to = String(form.get("to") || "").trim();
+      const r = await sendMail(env, to, "测试邮件：导航站发信正常", "这是一封测试邮件。\n如果你看到它，说明导航站的发信已经通了。\n\n发送时间：" + new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }));
+      return redirect("/admin?v=settings&msg=" + encodeURIComponent(r.ok ? ("测试邮件已交给 Resend，去 " + to + " 的收件箱看看。") : ("发信失败：" + r.err)));
     } else if (act === "savesettings") {
       for (const k of ["site_name", "site_icon", "icp", "footer_html", "mail_url", "wechat_url", "qq_num", "douyin_url", "douyin_text", "github_url", "contact_line", "copyright", "quotes"]) {
         const v = String(form.get(k) || "").trim();
@@ -2732,7 +2772,10 @@ async function pageAdmin(req, env, url) {
   } else if (view === "other") {
     body = navBar + await pageOtherAdmin(env, url);
   } else if (view === "settings") {
+    const mc = await mailCfg(env);
+    const smsg = url.searchParams.get("msg") || "";
     body = navBar + `<h2>站点设置</h2>
+    ${smsg ? '<div class="msg ' + (smsg.startsWith("发信失败") ? "err" : "ok") + '">' + esc(smsg) + "</div>" : ""}
     <p class="hint">下面的内容全部改完，点页面最下方的保存按钮，前台立即生效。留空则该项不显示。</p>
     <form class="card" method="post" action="/admin">
       <input type="hidden" name="act" value="savesettings">
@@ -2756,6 +2799,22 @@ async function pageAdmin(req, env, url) {
       <label for="s_footer">附加页脚内容（可写文字或链接，排在版权下面）</label><textarea id="s_footer" name="footer_html" rows="4">${esc(SITE.footer_html)}</textarea>
 
       <p><button type="submit">保存设置</button></p>
+    </form>
+    <h3>邮件发信（Resend）</h3>
+    <p class="hint">API Key ${mc.key ? "已配置（不回显，留空表示不改）" : "还没配置"}。发信人写“名字 &lt;邮箱&gt;”，这个邮箱域名要在 Resend 里验证过。</p>
+    <form class="card" method="post" action="/admin">
+      <input type="hidden" name="act" value="setmail">
+      <label for="m_key">Resend API Key（留空不改）</label>
+      <input id="m_key" name="resend_key" type="password" autocomplete="off" placeholder="re_ 开头">
+      <label for="m_from">发信人（名字 + 邮箱）</label>
+      <input id="m_from" name="mail_from" value="${esc(mc.from)}" placeholder="龙龙导航 &lt;noreply@de5.net&gt;">
+      <p><button type="submit">保存邮件设置</button></p>
+    </form>
+    <form class="card" method="post" action="/admin">
+      <input type="hidden" name="act" value="mailtest">
+      <label for="m_to">发一封测试邮件到这个邮箱</label>
+      <input id="m_to" name="to" type="email" value="${esc(SITE.mail_url)}">
+      <p><button type="submit">发送测试邮件</button></p>
     </form>
     <h3>数据备份</h3>
     <p><a class="btn" href="/admin?export=all" data-nav="x">导出全部数据（CSV）</a></p>
