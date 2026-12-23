@@ -698,7 +698,8 @@ let DL_READY = 0;
 
 async function dlEnsure(env) {
   if (DL_READY) return;
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cats(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, page INTEGER DEFAULT 1)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cats(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, page INTEGER DEFAULT 1, parent INTEGER DEFAULT 0)").run();
+  try { await env.DB.prepare("ALTER TABLE dl_cats ADD COLUMN parent INTEGER DEFAULT 0").run(); } catch (e) {}
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, url TEXT, cat INTEGER, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, auto TEXT, direct INTEGER DEFAULT 1, page INTEGER DEFAULT 1)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_pages(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, name TEXT, label TEXT, slug TEXT, sort INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0)").run();
   DL_READY = 1;
@@ -724,7 +725,7 @@ async function dlLoad(env, owner, pageId) {
     pageId = pages[0] ? pages[0].id : 1;
   }
   const q = async () => ([
-    (await env.DB.prepare("SELECT id,name,sort,hidden FROM dl_cats WHERE owner=? AND page=? ORDER BY sort ASC,id").bind(owner, pageId).all()).results || [],
+    (await env.DB.prepare("SELECT id,name,sort,hidden,parent FROM dl_cats WHERE owner=? AND page=? ORDER BY sort ASC,id").bind(owner, pageId).all()).results || [],
     (await env.DB.prepare("SELECT id,name,url,cat,sort,hidden,auto,direct FROM dl_items WHERE owner=? AND page=? ORDER BY sort ASC,id").bind(owner, pageId).all()).results || [],
   ]);
   let [cats, items] = await q();
@@ -814,9 +815,15 @@ async function serveDlPage(req, env, owner, uid, pageSlug) {
     const a = x.auto && auto ? auto[x.auto] : null;
     return { name: x.name, url: (a && a.url) ? a.url : x.url, direct: Number(x.direct) === 1 };
   });
-  const secs = cats.filter((c) => !Number(c.hidden))
-    .map((c) => `<section class="cat"><h2 data-nav="z">${esc(c.name)}</h2><ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`)
-    .join("");
+  const catById = new Map(cats.map((c) => [Number(c.id), c]));
+  const kidsOf = (pid) => cats.filter((c) => Number(c.parent || 0) === pid && !Number(c.hidden));
+  const catSec = (c, level) => {
+    const own = `<section class="cat${level ? " sub" : ""}">${level === 0 ? `<h2 data-nav="z">${esc(c.name)}</h2>` : `<h3 data-nav="z">${esc(c.name)}</h3>`}<ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`;
+    if (level) return own;
+    return own + kidsOf(Number(c.id)).map((k) => catSec(k, 1)).join("");
+  };
+  const roots = cats.filter((c) => !Number(c.hidden) && (!Number(c.parent || 0) || !catById.has(Number(c.parent))));
+  const secs = roots.map((c) => catSec(c, 0)).join("");
   const plead = String(page.slug) === "download" ? `<p class="plead">我们不生产读屏软件，我们只是读屏软件的搬运工。</p>` : "";
   const body = `<h1 class="ptitle">${esc(page.name)}</h1>${plead}${secs || '<p class="hint">这个页面还没有内容，去后台的页面管理里加分组和条目。</p>'}`;
   const uiOpt = isMine ? await uiOf(env, uid) : undefined;
@@ -858,9 +865,15 @@ async function pageDownload(req, env, owner, uiOpt, dlOpt) {
     const a = x.auto && auto ? auto[x.auto] : null;
     return { name: x.name, url: (a && a.url) ? a.url : x.url, direct: Number(x.direct) === 1 };
   });
-  const secs = cats.filter((c) => !Number(c.hidden))
-    .map((c) => `<section class="cat"><h2 data-nav="z">${esc(c.name)}</h2><ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`)
-    .join("");
+  const catById = new Map(cats.map((c) => [Number(c.id), c]));
+  const kidsOf = (pid) => cats.filter((c) => Number(c.parent || 0) === pid && !Number(c.hidden));
+  const catSec = (c, level) => {
+    const own = `<section class="cat${level ? " sub" : ""}">${level === 0 ? `<h2 data-nav="z">${esc(c.name)}</h2>` : `<h3 data-nav="z">${esc(c.name)}</h3>`}<ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`;
+    if (level) return own;
+    return own + kidsOf(Number(c.id)).map((k) => catSec(k, 1)).join("");
+  };
+  const roots = cats.filter((c) => !Number(c.hidden) && (!Number(c.parent || 0) || !catById.has(Number(c.parent))));
+  const secs = roots.map((c) => catSec(c, 0)).join("");
   const body = `<h1 class="ptitle">下载各厂读屏</h1><p class="plead">我们不生产读屏软件，我们只是读屏软件的搬运工。</p>${secs}`;
   return new Response(html(body, { title: "下载各厂读屏", user, ui: uiOpt, dl: dlOpt }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
@@ -1449,14 +1462,15 @@ async function dlPageAct(env, owner, uid, form, back) {
       await env.DB.prepare("DELETE FROM dl_pages WHERE id=? AND owner=?").bind(id, owner).run();
     }
   } else if (act === "dlcat_add") {
-    const nm = g("name").slice(0, 20), pg = num("page") || firstId;
-    if (nm && pg) await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden,page) VALUES(?,?,?,0,?)").bind(owner, nm, num("sort"), pg).run();
+    const nm = g("name").slice(0, 20), pg = num("page") || firstId, pa = num("parent");
+    if (nm && pg) await env.DB.prepare("INSERT INTO dl_cats(owner,name,sort,hidden,page,parent) VALUES(?,?,?,0,?,?)").bind(owner, nm, num("sort"), pg, pa).run();
   } else if (act === "dlcat_upd") {
-    const nm = g("name").slice(0, 20), pg = num("page") || firstId;
-    if (nm) await env.DB.prepare("UPDATE dl_cats SET name=?,sort=?,hidden=? WHERE id=? AND owner=? AND page=?").bind(nm, num("sort"), g("hidden") === "1" ? 1 : 0, num("id"), owner, pg).run();
+    const nm = g("name").slice(0, 20), pg = num("page") || firstId, pa = num("parent");
+    if (nm) await env.DB.prepare("UPDATE dl_cats SET name=?,sort=?,hidden=?,parent=? WHERE id=? AND owner=? AND page=?").bind(nm, num("sort"), g("hidden") === "1" ? 1 : 0, pa, num("id"), owner, pg).run();
   } else if (act === "dlcat_del") {
     const pg = num("page") || firstId;
     if (num("id")) {
+      await env.DB.prepare("UPDATE dl_cats SET parent=0 WHERE owner=? AND parent=? AND page=?").bind(owner, num("id"), pg).run();
       await env.DB.prepare("DELETE FROM dl_items WHERE owner=? AND cat=? AND page=?").bind(owner, num("id"), pg).run();
       await env.DB.prepare("DELETE FROM dl_cats WHERE owner=? AND id=? AND page=?").bind(owner, num("id"), pg).run();
     }
@@ -1512,11 +1526,19 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
   const cur = pages.find((p) => Number(p.id) === pgId);
   if (cur) {
     const { cats, items } = await dlLoad(env, owner, cur.id);
-    const catOpts = (sel) => cats.map((c) => `<option value="${c.id}"${Number(sel) === Number(c.id) ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+    const catNameById = new Map(cats.map((c) => [Number(c.id), c.name]));
+    const catDisp = (c) => {
+      const p = Number(c.parent || 0);
+      const pn = p ? catNameById.get(p) : "";
+      return pn && pn !== c.name ? pn + " / " + c.name : c.name;
+    };
+    const catOpts = (sel) => cats.map((c) => `<option value="${c.id}"${Number(sel) === Number(c.id) ? " selected" : ""}>${esc(catDisp(c))}</option>`).join("");
+    const parentOpts = (sel) => `<option value="0"${!Number(sel) ? " selected" : ""}>顶层（不挂上级）</option>` + cats.map((c) => `<option value="${c.id}"${Number(sel) === Number(c.id) ? " selected" : ""}>${esc(catDisp(c))}</option>`).join("");
     const catRows = cats.map((c) => `<form class="dlrow" method="post" action="${action}">
       <input type="hidden" name="page" value="${cur.id}"><input type="hidden" name="id" value="${c.id}">
       <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
       <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越小越靠前">
+      <select name="parent" aria-label="上级分组，原来是${esc(c.parent ? (cats.find((x) => Number(x.id) === Number(c.parent)) || {}).name || "顶层" : "顶层")}">${`<option value="0"${!Number(c.parent) ? " selected" : ""}>顶层（不挂上级）</option>` + cats.map((x) => `<option value="${x.id}"${Number(c.parent) === Number(x.id) ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlcat_upd">保存</button>
       <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的条目会一起删掉。')">删除</button>
@@ -1539,6 +1561,7 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
       <input type="hidden" name="act" value="dlcat_add"><input type="hidden" name="page" value="${cur.id}">
       <input name="name" placeholder="新分组名称" aria-label="新分组名称" maxlength="20" required>
       <input name="sort" type="number" value="0" aria-label="新分组排序">
+      <select name="parent" aria-label="新分组的上级分组"><option value="0">顶层（不挂上级）</option>${cats.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>
       <button type="submit">新增分组</button>
     </form>
     <h2>页面「${esc(cur.name)}」的内容管理</h2>
@@ -1897,6 +1920,7 @@ async function pageDlMenu(req, env) {
       <input type="hidden" name="id" value="${c.id}">
       <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
       <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越小越靠前">
+      <select name="parent" aria-label="上级分组，原来是${esc(c.parent ? (cats.find((x) => Number(x.id) === Number(c.parent)) || {}).name || "顶层" : "顶层")}">${`<option value="0"${!Number(c.parent) ? " selected" : ""}>顶层（不挂上级）</option>` + cats.map((x) => `<option value="${x.id}"${Number(c.parent) === Number(x.id) ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlcat_upd">保存</button>
       <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的读屏会一起删掉。')">删除</button>
