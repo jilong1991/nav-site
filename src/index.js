@@ -30,7 +30,7 @@ export default {
       if (p === "/me/pickadd" && req.method === "POST") return await mePickAdd(req, env);
 
       if (p === "/download") return await serveDlPage(req, env, "admin", null, "download");
-      if (p === "/register") return await pageRegister(req, env);
+      if (p === "/register") return await pageRegister(req, env, ctx);
       if (p === "/site.css") return new Response(SITE_CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=31536000, immutable" } });
       if (p === "/login") return await pageLogin(req, env);
       if (p === "/find") return await pageFind(req, env);
@@ -40,6 +40,7 @@ export default {
       if (p === "/settings/export") return await settingsExport(req, env);
       if (p === "/logout") return await doLogout(req, env);
       if (p === "/api/vcode") return await apiVcode(req, env);
+      if (p === "/api/regcode") return await apiRegCode(req, env);
       if (p.startsWith("/a/")) return await serveAudio(req, env, p.slice(3).replace(".mp3", ""));
       if (p === "/api/search") return await apiSearch(req, env);
       if (p === "/api/click") return await apiClick(req, env);
@@ -199,6 +200,9 @@ async function loadSettings(env) {
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_settings(user_id INTEGER, k TEXT, v TEXT, PRIMARY KEY(user_id,k))").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS mail_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, to_addr TEXT, subject TEXT, ok INTEGER, err TEXT)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS slug_alias(old TEXT PRIMARY KEY, cur TEXT, ts TEXT)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS rate_code(key TEXT PRIMARY KEY, day TEXT, n INTEGER)").run();
     const r = await env.DB.prepare("SELECT k,v FROM settings").all();
     const o = { ...DEF_SETTINGS };
     for (const row of (r.results || [])) { if (Object.prototype.hasOwnProperty.call(o, row.k)) o[row.k] = row.v; }
@@ -209,17 +213,27 @@ async function loadSettings(env) {
 /* ---------- 邮件发信（Resend） ---------- */
 async function mailCfg(env) {
   try {
-    const r = await env.DB.prepare("SELECT k,v FROM settings WHERE k IN ('resend_key','mail_from')").all();
+    const r = await env.DB.prepare("SELECT k,v FROM settings WHERE k IN ('resend_key','mail_from','reg_mailcode')").all();
     const o = {};
     for (const row of (r.results || [])) o[row.k] = row.v;
-    return { key: o.resend_key || "", from: o.mail_from || "" };
-  } catch (e) { return { key: "", from: "" }; }
+    return { key: o.resend_key || "", from: o.mail_from || "", code: o.reg_mailcode === "on" ? "on" : "off" };
+  } catch (e) { return { key: "", from: "", code: "off" }; }
 }
 
-async function sendMail(env, to, subject, body) {
+async function logMail(env, kind, to, subject, okFlag, errMsg) {
+  try {
+    await env.DB.prepare("INSERT INTO mail_log(ts,kind,to_addr,subject,ok,err) VALUES(?,?,?,?,?,?)")
+      .bind(new Date().toISOString(), kind || "", to || "", subject || "", okFlag ? 1 : 0, errMsg || null).run();
+    const cnt = ((await env.DB.prepare("SELECT count(*) c FROM mail_log").first()) || {}).c || 0;
+    if (cnt > 50) await env.DB.prepare("DELETE FROM mail_log WHERE id IN (SELECT id FROM mail_log ORDER BY id ASC LIMIT ?)").bind(cnt - 50).run();
+  } catch (e) {}
+}
+
+async function sendMail(env, to, subject, body, kind = "") {
   const c = await mailCfg(env);
-  if (!c.key) return { ok: false, err: "还没填 Resend 的 API Key。" };
-  if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { ok: false, err: "收件邮箱格式不对。" };
+  const log = (okFlag, errMsg) => logMail(env, kind, to, subject, okFlag, errMsg);
+  if (!c.key) { await log(false, "还没填 Resend 的 API Key"); return { ok: false, err: "还没填 Resend 的 API Key。" }; }
+  if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { await log(false, "收件邮箱格式不对"); return { ok: false, err: "收件邮箱格式不对。" }; }
   const from = c.from || "龙龙导航 <noreply@de5.net>";
   const escH = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const htmlBody = /<\w+[^>]*>/.test(String(body)) ? String(body)
@@ -231,9 +245,10 @@ async function sendMail(env, to, subject, body) {
       body: JSON.stringify({ from, to: [to], subject, html: htmlBody })
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, err: (j && (j.message || j.error)) || ("HTTP " + r.status) };
+    if (!r.ok) { const m = (j && (j.message || j.error)) || ("HTTP " + r.status); await log(false, m); return { ok: false, err: m }; }
+    await log(true, null);
     return { ok: true, id: (j && j.id) || "" };
-  } catch (e) { return { ok: false, err: (e && e.message) || String(e) }; }
+  } catch (e) { const m = (e && e.message) || String(e); await log(false, m); return { ok: false, err: m }; }
 }
 
 /* ---------- 外观设置 ---------- */
@@ -1973,7 +1988,7 @@ function settingsForm(u, msg = "", origin = "") {
     <input type="hidden" name="act" value="profile">
     <h3>账号资料</h3>
     <label for="u_name">用户名</label><input id="u_name" name="username" value="${esc(u.username)}" required>
-    <label for="u_mail">登录邮箱（找回密码用，不在页面显示）</label><input id="u_mail" name="email" value="${esc(u.email || "")}" type="email">
+    <label for="u_mail">登录邮箱（必填，用于接收通知和以后找回密码，不在页面显示）</label><input id="u_mail" name="email" value="" type="email" autocomplete="off" placeholder="${u.email ? "当前：" + esc(u.email) + "，留空＝不改" : "还没填，请填上"}">
     <label for="u_rq">找回问题</label><input id="u_rq" name="rq" value="${esc(u.rq || "")}">
     <label for="u_ra">找回答案（留空表示不改）</label><input id="u_ra" name="ra">
     <p><button type="submit">保存资料</button></p>
@@ -2037,9 +2052,11 @@ async function pageSettings(req, env) {
     }
     if (ra) {
       const rah = await hashPw(ra.toLowerCase(), u.salt);
-      await env.DB.prepare("UPDATE users SET username=?,email=?,rq=?,ra=? WHERE id=?").bind(nm, em || null, rq, rah, u.id).run();
+      if (em) await env.DB.prepare("UPDATE users SET username=?,email=?,rq=?,ra=? WHERE id=?").bind(nm, em, rq, rah, u.id).run();
+      else await env.DB.prepare("UPDATE users SET username=?,rq=?,ra=? WHERE id=?").bind(nm, rq, rah, u.id).run();
     } else {
-      await env.DB.prepare("UPDATE users SET username=?,email=?,rq=? WHERE id=?").bind(nm, em || null, rq, u.id).run();
+      if (em) await env.DB.prepare("UPDATE users SET username=?,email=?,rq=? WHERE id=?").bind(nm, em, rq, u.id).run();
+      else await env.DB.prepare("UPDATE users SET username=?,rq=? WHERE id=?").bind(nm, rq, u.id).run();
     }
     await env.NAVKV.put("s:" + (getCookie(req, "sid") || ""), JSON.stringify({ id: u.id, username: nm, slug: u.slug || nm }), { expirationTtl: 7 * 86400 });
     const nu = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(u.id).first();
@@ -2147,7 +2164,11 @@ async function settingsExport(req, env) {
 
 async function pageUserPage(req, env, key) {
   await bumpVisit(env);
-  const u = await env.DB.prepare("SELECT id,username,rq,disabled,mode FROM users WHERE slug=? OR username=?").bind(key, key).first();
+  const u = await env.DB.prepare("SELECT id,username,rq,disabled,mode,slug FROM users WHERE slug=? OR username=?").bind(key, key).first();
+  if (!u) {
+    const al = await env.DB.prepare("SELECT cur FROM slug_alias WHERE old=?").bind(key).first();
+    if (al && al.cur && al.cur !== key) return new Response(null, { status: 301, headers: { location: "/u/" + encodeURIComponent(al.cur) } });
+  }
   if (!u || u.disabled) return notFound();
   const mode = u.mode || "all";
   const base = mode === "all" ? await allSites(env) : [];
@@ -2184,26 +2205,70 @@ async function pageShare(req, env, token) {
   return new Response(html(body, { title: "分享的导航页" }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
+/* ---------- 注册邮箱验证码 ---------- */
+async function apiRegCode(req, env) {
+  const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  if (req.method !== "POST") return json({ ok: false, err: "用法不对。" }, 405);
+  const cfg = await mailCfg(env);
+  if (cfg.code !== "on") return json({ ok: false, err: "邮件验证码没开启。" }, 400);
+  const f = await req.formData().catch(() => null);
+  const email = String((f && f.get("email")) || "").trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, err: "邮箱格式不对。" }, 400);
+  const emLower = email.toLowerCase();
+  const eh = (await hashPw(emLower, "nav-mail")).slice(0, 24);
+  const ip = req.headers.get("CF-Connecting-IP") || "0.0.0.0";
+  const ih = (await hashPw(ip, "nav-site-ip")).slice(0, 16);
+  const day = today();
+  if (await env.NAVKV.get("rcool:" + eh)) return json({ ok: false, err: "刚发过一封，60 秒后再试。" }, 429);
+  const bump = async (key, limit) => {
+    const r = await env.DB.prepare("SELECT day,n FROM rate_code WHERE key=?").bind(key).first();
+    if (r && r.day === day && Number(r.n) >= limit) return false;
+    if (!r || r.day !== day) await env.DB.prepare("INSERT INTO rate_code(key,day,n) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET day=excluded.day, n=1").bind(key, day).run();
+    else await env.DB.prepare("UPDATE rate_code SET n=n+1 WHERE key=?").bind(key).run();
+    return true;
+  };
+  if (!(await bump("e:" + eh, 5))) return json({ ok: false, err: "这个邮箱今天发得太多了，明天再试。" }, 429);
+  if (!(await bump("i:" + ih, 10))) return json({ ok: false, err: "这个网络今天发得太多了，明天再试。" }, 429);
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  await env.NAVKV.put("rcool:" + eh, "1", { expirationTtl: 60 });
+  const r = await sendMail(env, email, "龙龙视障导航 — 注册验证码",
+    "你正在注册龙龙视障导航，验证码是：" + code + "\n\n验证码 30 分钟内有效，只能使用一次。不是你操作的请忽略这封邮件。", "reg_code");
+  if (!r.ok) {
+    await env.NAVKV.delete("rc:" + eh);
+    await env.NAVKV.put("rcfail:" + eh, "1", { expirationTtl: 1800 });
+    return json({ ok: false, err: "验证码邮件没发出去：" + r.err }, 502);
+  }
+  await env.NAVKV.put("rc:" + eh, code, { expirationTtl: 1800 });
+  return json({ ok: true });
+}
+
 /* ---------- 注册 ---------- */
-async function pageRegister(req, env) {
-  if (req.method === "GET") return new Response(html(regForm(), { title: "注册" }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+async function pageRegister(req, env, ctx) {
+  const cfg = await mailCfg(env);
+  const codeOn = cfg.code === "on";
+  if (req.method === "GET") return new Response(html(regForm(codeOn), { title: "注册" }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   const form = await req.formData();
-  const username = (form.get("username") || "").trim();
+  const username = (form.get("username") || "").trim().toLowerCase();
   const pass = form.get("password") || "";
   const rq = (form.get("rq") || "").trim();
   const ra = (form.get("ra") || "").trim();
   const email = (form.get("email") || "").trim();
+  const mcode = (form.get("mcode") || "").trim();
   const vid = form.get("vid") || "";
   const code = (form.get("code") || "").trim();
 
   const fail = async (msg, extra = "") => {
     await env.DB.prepare("INSERT INTO stats(day,reg_fail) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET reg_fail=reg_fail+1").bind(today()).run();
-    return new Response(html(`<div class="msg err">${esc(msg)}</div>${extra || regForm()}`, { title: "注册" }), { status: 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+    return new Response(html(`<div class="msg err">${esc(msg)}</div>${extra || regForm(codeOn)}`, { title: "注册" }), { status: 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   };
 
-  if (username.length < 2 || username.length > 20) return fail("用户名要 2 到 20 个字。");
+  if (!/^[a-z][a-z0-9]{3,19}$/.test(username)) return fail("用户名要 4 到 20 位，只能用英文字母和数字，并且以字母开头。");
+  if (RESERVED_SLUG.has(username)) return fail("这个名字是系统保留的，换一个。");
   if (pass.length < 6) return fail("密码至少 6 位。");
   if (!rq || !ra) return fail("找回问题和答案都要填。");
+  if (!email) return fail("邮箱要填，注册成功后会给你发一封提醒邮件。");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("邮箱格式不对，检查一下。");
 
   const ip = req.headers.get("CF-Connecting-IP") || "0.0.0.0";
   const ipKey = (await hashPw(ip, "nav-site-ip")).slice(0, 16) + ":" + today();
@@ -2216,20 +2281,50 @@ async function pageRegister(req, env) {
 
   const dup = await env.DB.prepare("SELECT id FROM users WHERE username=?").bind(username).first();
   if (dup) return fail("这个用户名已经有人用了，换一个。");
-  if (email) {
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("邮箱格式不对，检查一下。");
+  {
     const ed = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
-    if (ed) return fail("这个邮箱已注册，换一个或留空。");
+    if (ed) return fail("这个邮箱已注册，换一个。");
+  }
+
+  // 邮件验证码（开关开启时才校验；发信失败则降级放行并记录）
+  let passedByFail = false;
+  if (codeOn) {
+    const eh = (await hashPw(email.toLowerCase(), "nav-mail")).slice(0, 24);
+    const rc = await env.NAVKV.get("rc:" + eh);
+    if (rc && mcode === rc) {
+      await env.NAVKV.delete("rc:" + eh);
+    } else if (!rc && (await env.NAVKV.get("rcfail:" + eh))) {
+      passedByFail = true;
+    } else if (!rc) {
+      return fail("邮件验证码过期了，点“发送验证码”重新拿一个。");
+    } else {
+      return fail("邮件验证码不对，核对邮件里的 6 位数字。");
+    }
   }
 
   const salt = rnd(16);
   const ph = await hashPw(pass, salt);
   const rah = await hashPw(ra.toLowerCase(), salt);
   const ins = await env.DB.prepare("INSERT INTO users(username,pass,salt,rq,ra,created_at,email,slug,mode) VALUES(?,?,?,?,?,?,?,?,?)")
-    .bind(username, ph, salt, rq, rah, new Date().toISOString(), email || null, username, "all").run();
+    .bind(username, ph, salt, rq, rah, new Date().toISOString(), email, username, "all").run();
   await env.DB.prepare("INSERT INTO rate_reg(key,day) VALUES(?,?)").bind(ipKey, today()).run();
   await env.DB.prepare("INSERT INTO stats(day,regs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET regs=regs+1").bind(today()).run();
   await env.NAVKV.delete("vc:" + vid);
+  if (passedByFail) await logMail(env, "reg_code_fail_pass", email, "验证码未发出，已放行", true, null);
+
+  const sentAt = new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+  const mailJob = (async () => {
+    try {
+      await sendMail(env, email, "龙龙视障导航 — 账号注册成功通知",
+        "您好：\n\n您的龙龙视障导航账号已注册成功，特此通知。\n\n关于龙龙视障导航\n龙龙视障导航是面向读屏软件用户的公益无障碍导航平台，提供以下服务：\n一、常用网站导航：按分类汇集读屏软件、购物及视障相关资源等站点，支持读屏软件直接朗读；\n二、个人专属站点：每位注册用户均拥有以用户名为地址的个人页面，可自行维护常用链接；\n三、软件与资源下载：提供读屏软件及常用辅助工具下载入口；\n四、无障碍适配：支持字号调节与明暗配色切换，适配读屏及低视力用户的使用习惯。\n\n账户信息\n用户名：" + username + "\n登录地址：https://qinqin.de5.net/login 或 https://long888.de5.net/login\n密码由您本人保管，本站不存储明文密码。如遗忘密码，可通过注册时设置的安全问题重置。\n\n如需协助，请通过以下方式与本站联系：\n邮箱：jilong1991@qq.com\nQQ：81993567\n\n此致\n龙龙视障导航", "reg_user");
+    } catch (e) { console.warn("reg-mail-user-err", e && e.message); }
+    try {
+      const adminTo = (SITE && SITE.mail_url) || "jilong1991@qq.com";
+      await sendMail(env, adminTo, "新用户注册：" + username,
+        "有新用户注册了。\n\n用户名：" + username + "\n邮箱：" + email + "\n时间：" + sentAt + "\n网络：" + ip + "\n\n后台管理：https://qinqin.de5.net/admin", "reg_admin");
+    } catch (e) { console.warn("reg-mail-admin-err", e && e.message); }
+  })();
+  if (ctx && ctx.waitUntil) ctx.waitUntil(mailJob); else await mailJob;
 
   const t = rnd(24);
   await env.NAVKV.put("s:" + t, JSON.stringify({ id: ins.meta.last_row_id, username }), { expirationTtl: 7 * 86400 });
@@ -2238,13 +2333,17 @@ async function pageRegister(req, env) {
   return res;
 }
 
-function regForm() {
+function regForm(codeOn) {
   return `<form class="card" method="post" action="/register">
     <h2>新用户注册</h2>
     <p class="hint">每个网络每天只能注册一次。</p>
-    <label for="username">用户名（2-20 字）</label><input id="username" name="username" required autocomplete="username">
+    <label for="username">用户名（4-20 位，只能用英文字母和数字，以字母开头）</label><input id="username" name="username" required autocomplete="username" pattern="[A-Za-z][A-Za-z0-9]{3,19}" title="4-20 位，英文字母和数字，以字母开头">
     <label for="password">密码（至少 6 位）</label><input id="password" name="password" type="password" required autocomplete="new-password">
-    <label for="email">邮箱（选填，以后找回密码用）</label><input id="email" name="email" type="email" autocomplete="email">
+    <label for="email">邮箱（必填，用于接收通知和以后找回密码）</label><input id="email" name="email" type="email" required autocomplete="email">
+    ${codeOn ? `<h3>邮件验证码</h3>
+    <div class="vcode"><button type="button" id="sendCode">发送验证码</button></div>
+    <p class="hint" id="mclive" role="status">点发送后去邮箱收 6 位数字，30 分钟内有效。</p>
+    <label for="mcode">邮件里的 6 位数字</label><input id="mcode" name="mcode" inputmode="numeric" maxlength="6" required>` : ""}
     <label for="rq">找回问题</label><input id="rq" name="rq" required>
     <label for="ra">答案</label><input id="ra" name="ra" required>
     <h3>语音验证码：听 4 个数字</h3>
@@ -2274,6 +2373,24 @@ function regForm() {
   document.getElementById('vcPlay').addEventListener('click', function(){ cur=0; playNext(); });
   document.getElementById('vcNew').addEventListener('click', loadVC);
   loadVC();
+  var sc=document.getElementById('sendCode');
+  if(sc){
+    var wait=0, tick=null;
+    function say(t){ var el=document.getElementById('mclive'); if(el){el.textContent=t;} }
+    sc.addEventListener('click', function(){
+      var em=(document.getElementById('email').value||'').trim();
+      if(!em){ say('先把邮箱填上，再点发送验证码'); return; }
+      sc.disabled=true; say('正在发送…');
+      fetch('/api/regcode', {method:'POST', body:new URLSearchParams({email:em})})
+        .then(function(r){return r.json()}).then(function(d){
+          if(d.ok){
+            say('验证码已发到 '+em+'，去收邮件。60 秒后才能再发。');
+            wait=60;
+            tick=setInterval(function(){ wait--; if(wait<=0){ clearInterval(tick); sc.disabled=false; say('可以再发一次了'); } else { say('已发送，'+wait+' 秒后才能再发'); } }, 1000);
+          } else { say(d.err||'发送失败'); sc.disabled=false; }
+        }).catch(function(){ say('发送失败，检查网络后再试'); sc.disabled=false; });
+    });
+  }
   </script>`;
 }
 
@@ -2575,6 +2692,49 @@ async function pageAdmin(req, env, url) {
       await env.DB.prepare("DELETE FROM user_hidden WHERE user_id=?").bind(uid).run();
       await env.DB.prepare("DELETE FROM user_private WHERE user_id=?").bind(uid).run();
       await env.DB.prepare("DELETE FROM shares WHERE user_id=?").bind(uid).run();
+    } else if (act === "saveuser") {
+      const uid = Number(form.get("id") || 0);
+      const u0 = uid ? await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(uid).first() : null;
+      if (!u0) return redirect("/admin?v=users&msg=" + encodeURIComponent("用户不存在。"));
+      const back = "/admin?v=edituser&id=" + uid + "&msg=";
+      const nm = String(form.get("name") || "").trim();
+      if (nm && nm !== u0.username) {
+        const dup = await env.DB.prepare("SELECT id FROM users WHERE username=? AND id<>?").bind(nm, uid).first();
+        if (dup) return redirect(back + encodeURIComponent("用户名已被占用，这次没保存。"));
+        await env.DB.prepare("INSERT INTO slug_alias(old,cur,ts) VALUES(?,?,?) ON CONFLICT(old) DO UPDATE SET cur=excluded.cur, ts=excluded.ts").bind(u0.username, nm, new Date().toISOString()).run();
+        await env.DB.prepare("UPDATE users SET username=?,slug=? WHERE id=?").bind(nm, nm, uid).run();
+      }
+      const em = String(form.get("email") || "").trim();
+      if (em) {
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return redirect(back + encodeURIComponent("邮箱格式不对，这次没保存邮箱。"));
+        const dup2 = await env.DB.prepare("SELECT id FROM users WHERE email=? AND id<>?").bind(em, uid).first();
+        if (dup2) return redirect(back + encodeURIComponent("这个邮箱已经被别的账号用了，这次没保存邮箱。"));
+        await env.DB.prepare("UPDATE users SET email=? WHERE id=?").bind(em, uid).run();
+      }
+      const np = String(form.get("pass") || "");
+      if (np) {
+        if (np.length < 6) return redirect(back + encodeURIComponent("密码至少 6 位，这次没保存密码。"));
+        const salt = rnd(16);
+        const ph = await hashPw(np, salt);
+        await env.DB.prepare("UPDATE users SET pass=?,salt=? WHERE id=?").bind(ph, salt, uid).run();
+        await addFail(env, "pw:" + uid, true);
+      }
+      const nrq = String(form.get("rq") || "").trim();
+      const nra = String(form.get("ra") || "").trim();
+      if (nrq && nra) {
+        const curSalt = (await env.DB.prepare("SELECT salt FROM users WHERE id=?").bind(uid).first() || {}).salt;
+        const rah = await hashPw(nra.toLowerCase(), curSalt);
+        await env.DB.prepare("UPDATE users SET rq=?,ra=? WHERE id=?").bind(nrq, rah, uid).run();
+      } else if ((nrq && !nra) || (!nrq && nra)) {
+        return redirect(back + encodeURIComponent("找回问题和答案要两个一起填，这次没改找回信息（其他已保存）。"));
+      }
+      const nd = String(form.get("disabled") || "0") === "1" ? 1 : 0;
+      await env.DB.prepare("UPDATE users SET disabled=? WHERE id=?").bind(nd, uid).run();
+      return redirect("/admin?v=users&msg=" + encodeURIComponent("已保存。"));
+    } else if (act === "clearemail") {
+      const uid = Number(form.get("id") || 0);
+      if (uid) await env.DB.prepare("UPDATE users SET email=NULL WHERE id=?").bind(uid).run();
+      return redirect("/admin?v=users&msg=" + encodeURIComponent("邮箱已清除。"));
     } else if (act === "modok" || act === "modupd") {
       const id = Number(form.get("id") || 0);
       const m = await env.DB.prepare("SELECT * FROM moderation WHERE id=?").bind(id).first();
@@ -2704,9 +2864,14 @@ async function pageAdmin(req, env, url) {
     } else if (act === "setmail") {
       const mk = String(form.get("resend_key") || "").trim();
       const mf = String(form.get("mail_from") || "").trim();
+      const mcVal = String(form.get("reg_mailcode") || "off") === "on" ? "on" : "off";
       if (mk) await env.DB.prepare("INSERT INTO settings(k,v) VALUES('resend_key',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(mk).run();
       await env.DB.prepare("INSERT INTO settings(k,v) VALUES('mail_from',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(mf).run();
+      await env.DB.prepare("INSERT INTO settings(k,v) VALUES('reg_mailcode',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(mcVal).run();
       return redirect("/admin?v=settings&msg=" + encodeURIComponent("邮件设置已保存。"));
+    } else if (act === "clearmaillog") {
+      await env.DB.prepare("DELETE FROM mail_log").run();
+      return redirect("/admin?v=maillog&msg=" + encodeURIComponent("邮件记录已清空。"));
     } else if (act === "mailtest") {
       const to = String(form.get("to") || "").trim();
       const r = await sendMail(env, to, "测试邮件：导航站发信正常", "这是一封测试邮件。\n如果你看到它，说明导航站的发信已经通了。\n\n发送时间：" + new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }));
@@ -2771,6 +2936,18 @@ async function pageAdmin(req, env, url) {
     body = navBar + await dlPagesAdmin(env, "admin", await adminUidOf(env), { action: "/admin?v=pages", pgId: Number(url.searchParams.get("pg") || 0) });
   } else if (view === "other") {
     body = navBar + await pageOtherAdmin(env, url);
+  } else if (view === "maillog") {
+    const rows = ((await env.DB.prepare("SELECT * FROM mail_log ORDER BY id DESC LIMIT 50").all()).results) || [];
+    const mmsg = url.searchParams.get("msg") || "";
+    const kindName = { reg_user: "注册通知（用户）", reg_admin: "注册通知（管理员）", reg_code: "注册验证码", reg_code_fail_pass: "验证码未发出已放行", test: "测试邮件" };
+    body = navBar + `<div class="pghd"><h2>邮件记录（${rows.length} 条）</h2></div>
+    ${mmsg ? '<div class="msg ok">' + esc(mmsg) + "</div>" : ""}
+    <p class="hint">成功和失败都记在这里，最多保留 50 条，多了自动丢最早的。</p>
+    ${rows.length ? `<table><tr><th>时间</th><th>类型</th><th>收件人</th><th>标题</th><th>结果</th></tr>` + rows.map((r) => `<tr><td>${esc(String(r.ts || "").replace("T", " ").slice(0, 19))}</td><td>${esc(kindName[r.kind] || r.kind || "其他")}</td><td>${esc(r.to_addr || "")}</td><td>${esc(r.subject || "")}</td><td>${r.ok ? "成功" : "失败：" + esc(r.err || "")}</td></tr>`).join("") + `</table>` : '<p class="hint">还没有记录。</p>'}
+    <form method="post" action="/admin" onsubmit="return confirm('确定清空所有邮件记录吗？')">
+      <input type="hidden" name="act" value="clearmaillog">
+      <p><button type="submit" class="dang">清空记录</button></p>
+    </form>`;
   } else if (view === "settings") {
     const mc = await mailCfg(env);
     const smsg = url.searchParams.get("msg") || "";
@@ -2807,9 +2984,15 @@ async function pageAdmin(req, env, url) {
       <label for="m_key">Resend API Key（留空不改）</label>
       <input id="m_key" name="resend_key" type="password" autocomplete="off" placeholder="re_ 开头">
       <label for="m_from">发信人（名字 + 邮箱）</label>
-      <input id="m_from" name="mail_from" value="${esc(mc.from)}" placeholder="龙龙导航 &lt;noreply@de5.net&gt;">
+      <input id="m_from" name="mail_from" value="${esc(mc.from)}" placeholder="龙龙视障导航 &lt;noreply@lq520.cn&gt;">
+      <label for="m_code">注册邮箱验证码</label>
+      <select id="m_code" name="reg_mailcode">
+        <option value="off"${mc.code === "off" ? " selected" : ""}>关闭（注册只填邮箱，不要验证码）</option>
+        <option value="on"${mc.code === "on" ? " selected" : ""}>开启（注册必须收到邮件验证码）</option>
+      </select>
       <p><button type="submit">保存邮件设置</button></p>
     </form>
+    <p><a class="btn ghost" href="/admin?v=maillog" data-nav="z">查看邮件记录</a></p>
     <form class="card" method="post" action="/admin">
       <input type="hidden" name="act" value="mailtest">
       <label for="m_to">发一封测试邮件到这个邮箱</label>
@@ -2874,27 +3057,56 @@ async function pageAdmin(req, env, url) {
       <p><button class="ghost" type="submit" name="act" value="delgroup" aria-label="删除分组 ${esc(g.name)}，组内站点转入未分类">转未分类后删除</button>
       <button class="ghost" type="submit" name="act" value="delgroupall" aria-label="删除分组 ${esc(g.name)} 及组内全部站点">连站点一起删除</button></p>
     </form>`).join("")}`;
+  } else if (view === "edituser") {
+    const uid = parseInt(url.searchParams.get("id") || "0", 10);
+    const eu = uid ? await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(uid).first() : null;
+    const emsg = url.searchParams.get("msg") || "";
+    if (!eu) {
+      body = navBar + '<div class="msg err">找不到这个用户。</div><p><a class="btn ghost" href="/admin?v=users" data-nav="z">返回用户列表</a></p>';
+    } else {
+      body = navBar + `<div class="pghd"><h2>编辑用户：${esc(eu.username)}</h2><a class="btn ghost" href="/admin?v=users" data-nav="z">返回用户列表</a></div>
+      ${emsg ? '<div class="msg err">' + esc(emsg) + "</div>" : ""}
+      <form class="card" method="post" action="/admin">
+        <input type="hidden" name="act" value="saveuser">
+        <input type="hidden" name="id" value="${eu.id}">
+        <label for="eu_name">用户名（留空不改；改了以后旧地址会自动跳到新地址）</label>
+        <input id="eu_name" name="name" value="${esc(eu.username)}">
+        <label for="eu_mail">邮箱（留空不改）</label>
+        <input id="eu_mail" name="email" type="email" placeholder="当前：${esc(eu.email || "（没填）")}，留空不改" autocomplete="off">
+        <label for="eu_pass">密码（留空不改）</label>
+        <input id="eu_pass" name="pass" type="password" autocomplete="new-password">
+        <label for="eu_rq">找回问题（要改就和答案一起填，两个都留空＝不改）</label>
+        <input id="eu_rq" name="rq" value="" placeholder="当前：${esc(eu.rq || "没设置这事")}">
+        <label for="eu_ra">答案（要改就填新答案）</label>
+        <input id="eu_ra" name="ra" placeholder="旧答案看不到，要改就重填">
+        <label for="eu_dis">状态</label>
+        <select id="eu_dis" name="disabled">
+          <option value="0"${eu.disabled ? "" : " selected"}>正常</option>
+          <option value="1"${eu.disabled ? " selected" : ""}>停用</option>
+        </select>
+        <p><button type="submit">保存</button></p>
+      </form>
+      <form class="card" method="post" action="/admin" onsubmit="return confirm('确定清除这个用户的邮箱吗？')">
+        <input type="hidden" name="act" value="clearemail">
+        <input type="hidden" name="id" value="${eu.id}">
+        <p class="hint">清除邮箱是把邮箱直接删掉，和上面"留空不改"不是一回事。</p>
+        <p><button type="submit" class="dang">清除邮箱</button></p>
+      </form>`;
+    }
   } else if (view === "users") {
     const us = (await env.DB.prepare("SELECT id,username,email,created_at,disabled FROM users ORDER BY id").all()).results || [];
     const add = url.searchParams.get("add") === "1";
     const admins = us.filter((u) => u.username === "jilong1991");
     const normals = us.filter((u) => u.username !== "jilong1991");
-    const row = (u) => `<tr><td aria-label="用户名 ${esc(u.username)}">${esc(u.username)}</td><td aria-label="邮箱">${esc(u.email || "（没填）")}</td><td>${esc((u.created_at || "").slice(0, 10))}</td><td>${u.disabled ? "停用" : "正常"}</td><td>
-      <form method="post" action="/admin" style="display:inline">
-        <input type="hidden" name="id" value="${u.id}"><input type="hidden" name="disabled" value="${u.disabled ? 0 : 1}">
-        <button name="act" value="disableuser" class="ghost" aria-label="${u.disabled ? "恢复" : "停用"}账号 ${esc(u.username)}">${u.disabled ? "恢复" : "停用"}</button>
-      </form>
-      <form method="post" action="/admin" style="display:inline">
-        <input type="hidden" name="id" value="${u.id}">
-        <input type="password" name="newpass" aria-label="给 ${esc(u.username)} 设新密码" placeholder="新密码" style="width:9em;display:inline-block">
-        <button name="act" value="setpw" class="ghost">改密码</button>
-      </form>
+    const row = (u) => `<tr><td><a href="/admin?v=edituser&id=${u.id}" data-nav="z" aria-label="编辑用户 ${esc(u.username)}">${esc(u.username)}</a></td><td aria-label="邮箱">${esc(u.email || "（没填）")}</td><td>${esc((u.created_at || "").slice(0, 10))}</td><td>${u.disabled ? "停用" : "正常"}</td><td>
+      <a class="btn ghost" href="/admin?v=edituser&id=${u.id}" data-nav="z" aria-label="编辑用户 ${esc(u.username)}">编辑</a>
       <form method="post" action="/admin" style="display:inline">
         <input type="hidden" name="id" value="${u.id}">
         <button name="act" value="deluser" class="ghost" aria-label="删除账号 ${esc(u.username)}">删除</button>
       </form>
     </td></tr>`;
     body = navBar + `<div class="pghd"><h2>用户管理（${us.length}）</h2><a class="btn" href="/admin?v=users&add=1" data-nav="x">创建用户</a></div>
+    ${url.searchParams.get("msg") ? '<div class="msg ok">' + esc(url.searchParams.get("msg")) + "</div>" : ""}
     ${add ? `<form class="card" method="post" action="/admin">
       <h3>创建用户</h3>
       <input type="hidden" name="act" value="createuser">
