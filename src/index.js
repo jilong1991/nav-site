@@ -210,7 +210,7 @@ async function loadSettings(env) {
 const CSS_VER = "__CSS_VER__";
 const SITE_CSS = __CSS__;
 
-const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", isz: 14 };
+const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17 };
 let GLOBAL_UI = { ...DEF_UI };
 let ADMIN_UID = 0;
 
@@ -249,7 +249,8 @@ async function uiOf(env, uid) {
       else if (k === "title_c") out.title_c = HEX_OK(v) ? v : "";
       else if (k === "btn_c") out.btn_c = HEX_OK(v) ? v : "";
       else if (k === "h2a") out.h2a = ["left", "center", "right"].includes(v) ? v : "left";
-      else if (k === "isz") { const n = Number(v); if (Number.isFinite(n) && n >= 12 && n <= 20) out.isz = Math.round(n); }
+      else if (k === "iszm") { const n = Number(v); if (Number.isFinite(n) && n >= 12 && n <= 20) out.iszm = Math.round(n); }
+      else if (k === "iszd") { const n = Number(v); if (Number.isFinite(n) && n >= 12 && n <= 20) out.iszd = Math.round(n); }
     }
   } catch (e) {}
   return out;
@@ -265,7 +266,8 @@ function uiStyle(ui) {
   if (ui.cd) p.push("--cd:" + ui.cd + ";");
   if (ui.wrapmax) p.push("--wrapmax:" + ui.wrapmax + "px;");
   if (ui.h2a) p.push("--h2-align:" + ui.h2a + ";");
-  if (ui.isz) p.push("--item-size:" + ui.isz + "px;");
+  if (ui.iszm) p.push("--item-size-m:" + ui.iszm + "px;");
+  if (ui.iszd) p.push("--item-size-d:" + ui.iszd + "px;");
   if (!p.length) return "";
   const dark = ":root{" + p.join("") + "}";
   const lp = [];
@@ -1273,8 +1275,10 @@ function pageAppearanceForm(u0, msg, opt = {}) {
     <h3>分组标题</h3>
     ${optSel("h2a", "分组标题对齐", [["left", "靠左（默认）"], ["center", "居中"], ["right", "靠右"]], us.ui_h2a || "left")}
     <h3>导航内容</h3>
-    <label for="ap_isz">导航内容文字大小（12 到 20，留空默认 14）</label>
-    <input id="ap_isz" name="isz" type="number" inputmode="numeric" min="12" max="20" value="${esc(us.ui_isz || "")}" placeholder="默认 14">
+    <label for="ap_iszm">导航内容文字大小 · 手机（12 到 20，留空默认 14）</label>
+    <input id="ap_iszm" name="iszm" type="number" inputmode="numeric" min="12" max="20" value="${esc(us.ui_iszm || "")}" placeholder="默认 14">
+    <label for="ap_iszd">导航内容文字大小 · 电脑（12 到 20，留空默认 17）</label>
+    <input id="ap_iszd" name="iszd" type="number" inputmode="numeric" min="12" max="20" value="${esc(us.ui_iszd || "")}" placeholder="默认 17">
     <p><button type="submit">保存外观设置</button></p>
   </form>
   <form class="card" method="post" action="${opt.action || "/mysite?tab=appearance"}" onsubmit="return confirm('确定把外观恢复成全站默认吗？')">
@@ -1312,7 +1316,7 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   if (!f) { await load(); return ok(pageAppearanceForm(u0, "", opt)); }
   const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
   if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, "", opt), 400); }
-  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_isz"];
+  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd"];
   const setK = async (k, v) => {
     if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
     else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(u0.id, k).run();
@@ -1330,11 +1334,13 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   const cd = [4, 5, 6].includes(Number(g("cd"))) ? String(Number(g("cd"))) : "";
   const w = [900, 1340, 1640].includes(Number(g("w"))) ? String(Number(g("w"))) : "";
   const h2a = ["left", "center", "right"].includes(g("h2a")) ? g("h2a") : "";
-  const isn = Number(g("isz"));
-  const isz = (Number.isFinite(isn) && isn >= 12 && isn <= 20) ? String(Math.round(isn)) : "";
+  const iszmn = Number(g("iszm"));
+  const iszm = (Number.isFinite(iszmn) && iszmn >= 12 && iszmn <= 20) ? String(Math.round(iszmn)) : "";
+  const iszdn = Number(g("iszd"));
+  const iszd = (Number.isFinite(iszdn) && iszdn >= 12 && iszdn <= 20) ? String(Math.round(iszdn)) : "";
   await setK("ui_title_c", tc); await setK("ui_btn_c", bc);
   await setK("ui_font", font); await setK("ui_cm", cm); await setK("ui_cd", cd); await setK("ui_w", w);
-  await setK("ui_h2a", h2a); await setK("ui_isz", isz);
+  await setK("ui_h2a", h2a); await setK("ui_iszm", iszm); await setK("ui_iszd", iszd);
   await load();
   return ok(pageAppearanceForm(u0, "外观设置已保存，前台立即生效。", opt));
 }

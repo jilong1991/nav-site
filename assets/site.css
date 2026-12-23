@@ -17,7 +17,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei"
 @media (min-width:900px){
   .wrap{max-width:var(--wrapmax);padding:12px 8px}
   ul.list{grid-template-columns:repeat(var(--cd),minmax(0,1fr))}
-  ul.list li a{font-size:17px;padding:16px 8px;min-height:60px}
+  ul.list li a{font-size:var(--item-size-d,17px);padding:16px 8px;min-height:60px}
   section.cat{padding:24px 20px}
   section.cat h2{font-size:22px}
   .hdtitle{font-size:17px}
@@ -58,7 +58,7 @@ section.cat{margin:30px 0;background:var(--card);border-radius:12px;padding:20px
 section.cat h2{font-size:19px;margin:0 0 16px;color:var(--title-c);text-align:var(--h2-align,left)}
 ul.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--cm),minmax(0,1fr));gap:10px}
 ul.list li{position:relative;display:block}
-ul.list li a{color:var(--fg);display:block;padding:14px 6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--item-size,14px);line-height:1.45;min-height:52px;box-sizing:border-box}
+ul.list li a{color:var(--fg);display:block;padding:14px 6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--item-size-m,14px);line-height:1.45;min-height:52px;box-sizing:border-box}
 ul.list li a:hover,ul.list li a:focus{border-color:var(--accent)}
 ul.list li a span{display:inline-block;white-space:nowrap}
 ul.list li a.marq span{animation:mq var(--dur,4s) ease-in-out infinite alternate}
