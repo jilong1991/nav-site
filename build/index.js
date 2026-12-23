@@ -828,6 +828,7 @@ async function serveDlPage(req, env, owner, uid, pageSlug) {
   const hasItems = cats.length > 0;
   const dlSearch = hasItems ? `<form class="searchbar" role="search" onsubmit="return false">
     <input id="dlq" type="search" autocomplete="off" placeholder="搜软件名，例如 输入法、7-Zip" aria-label="搜索本页软件名称，输入后自动筛选">
+    <button type="submit" id="dlgo" aria-label="开始搜索">搜</button>
     <button type="button" id="dlclr" class="ghost" aria-label="清空搜索，显示全部软件">清空</button>
   </form>
   <p id="dlres" class="hint" aria-live="polite"></p>` : "";
@@ -908,6 +909,10 @@ function dlSearchScript() {
     res.textContent = total ? ('找到 '+total+' 个软件，分布在 '+groups+' 个分组') : '没有找到，换个词试试，或者点清空看全部。';
   }
   q.addEventListener('input', run);
+  var f=q.form;
+  if(f) f.addEventListener('submit', function(e){ e.preventDefault(); run(); });
+  var g=document.getElementById('dlgo');
+  if(g) g.addEventListener('click', function(e){ e.preventDefault(); run(); q.focus(); });
   var c=document.getElementById('dlclr');
   if(c) c.addEventListener('click', function(){ q.value=''; run(); q.focus(); });
 })();
