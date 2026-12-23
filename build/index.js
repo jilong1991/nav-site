@@ -359,14 +359,17 @@ function uiStyle(ui) {
   const ca = Number(ui.carda);
   if (Number.isFinite(ca) && ca >= 0 && ca < 100) {
     const a = (ca / 100).toFixed(2);
+    const ha = (Math.max(ca, 8) / 100).toFixed(2);
     const darkBg = "rgba(29,29,29," + a + ")";
     const lightBg = "rgba(255,255,255," + a + ")";
-    const darkHd = "rgba(18,18,18," + a + ")";
-    const lightHd = "rgba(255,255,255," + a + ")";
-    card = "section.cat,.blk,form.card,.searchbar input,.searchbar select{background:" + darkBg + ";}"
+    const darkHd = "rgba(18,18,18," + ha + ")";
+    const lightHd = "rgba(255,255,255," + ha + ")";
+    card = "section.cat,.blk,form.card{background:" + darkBg + ";}"
       + "header{background:" + darkHd + ";backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);}"
-      + "body.light section.cat,body.light .blk,body.light form.card,body.light .searchbar input,body.light .searchbar select{background:" + lightBg + ";}"
-      + "body.light header{background:" + lightHd + ";}";
+      + ".searchbar input,.searchbar select{background:" + darkHd + ";}"
+      + "body.light section.cat,body.light .blk,body.light form.card{background:" + lightBg + ";}"
+      + "body.light header{background:" + lightHd + ";}"
+      + "body.light .searchbar input,body.light .searchbar select{background:" + lightHd + ";}";
   }
   const bg = bgStyle(bgOf(ui));
   if (!dark && !light && !bg && !card) return "";
