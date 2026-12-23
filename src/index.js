@@ -818,14 +818,20 @@ async function serveDlPage(req, env, owner, uid, pageSlug) {
   const catById = new Map(cats.map((c) => [Number(c.id), c]));
   const kidsOf = (pid) => cats.filter((c) => Number(c.parent || 0) === pid && !Number(c.hidden));
   const catSec = (c, level) => {
-    const own = `<section class="cat${level ? " sub" : ""}">${level === 0 ? `<h2 data-nav="z">${esc(c.name)}</h2>` : `<h3 data-nav="z">${esc(c.name)}</h3>`}<ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`;
+    const own = `<section class="cat${level ? " sub" : ""}" data-id="${c.id}" data-p="${Number(c.parent || 0)}">${level === 0 ? `<h2 data-nav="z">${esc(c.name)}</h2>` : `<h3 data-nav="z">${esc(c.name)}</h3>`}<ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`;
     if (level) return own;
     return own + kidsOf(Number(c.id)).map((k) => catSec(k, 1)).join("");
   };
   const roots = cats.filter((c) => !Number(c.hidden) && (!Number(c.parent || 0) || !catById.has(Number(c.parent))));
   const secs = roots.map((c) => catSec(c, 0)).join("");
   const plead = String(page.slug) === "download" ? `<p class="plead">我们不生产读屏软件，我们只是读屏软件的搬运工。</p>` : "";
-  const body = `<h1 class="ptitle">${esc(page.name)}</h1>${plead}${secs || '<p class="hint">这个页面还没有内容，去后台的页面管理里加分组和条目。</p>'}`;
+  const hasItems = cats.length > 0;
+  const dlSearch = hasItems ? `<form class="searchbar" role="search" onsubmit="return false">
+    <input id="dlq" type="search" autocomplete="off" placeholder="搜软件名，例如 输入法、7-Zip" aria-label="搜索本页软件名称，输入后自动筛选">
+    <button type="button" id="dlclr" class="ghost" aria-label="清空搜索，显示全部软件">清空</button>
+  </form>
+  <p id="dlres" class="hint" aria-live="polite"></p>` : "";
+  const body = `<h1 class="ptitle">${esc(page.name)}</h1>${plead}${dlSearch}${secs || '<p class="hint">这个页面还没有内容，去后台的页面管理里加分组和条目。</p>'}${hasItems ? dlSearchScript() : ""}`;
   const uiOpt = isMine ? await uiOf(env, uid) : undefined;
   const dlPages = isMine ? await dlLinksOf(env, owner, uid, userSlug) : undefined;
   return new Response(html(body, { title: page.name, user, ui: uiOpt, dlPages }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
@@ -849,6 +855,65 @@ async function dlMetaOf(env, uid) {
   return out;
 }
 
+function dlSearchScript() {
+  return `<script>
+(function(){
+  var q=document.getElementById('dlq'); if(!q) return;
+  var res=document.getElementById('dlres');
+  var secs=Array.prototype.slice.call(document.querySelectorAll('section.cat'));
+  function norm(t){ return String(t||'').toLowerCase().replace(/\s+/g,''); }
+  function nameOf(li){ var a=li.querySelector('a'); return norm(a?(a.getAttribute('data-n')||a.textContent):li.textContent); }
+  function titleOf(sec){ var h=sec.querySelector('h2,h3'); return norm(h?h.textContent:''); }
+  function secOf(id){ for(var i=0;i<secs.length;i++){ if(secs[i].getAttribute('data-id')===String(id)) return secs[i]; } return null; }
+  function run(){
+    var kw=norm(q.value.trim());
+    if(!kw){
+      secs.forEach(function(s){
+        s.style.display='';
+        Array.prototype.forEach.call(s.querySelectorAll('li'), function(li){ li.style.display=''; });
+      });
+      res.textContent='';
+      return;
+    }
+    var tm={}, hit={};
+    secs.forEach(function(s){ tm[s.getAttribute('data-id')] = titleOf(s).indexOf(kw)>=0; });
+    secs.forEach(function(s){
+      var p=s.getAttribute('data-p');
+      if(p && p!=='0' && tm[p]) tm[s.getAttribute('data-id')]=true;
+    });
+    secs.forEach(function(s){
+      var lis=Array.prototype.slice.call(s.querySelectorAll('li'));
+      var id=s.getAttribute('data-id');
+      var h=0;
+      lis.forEach(function(li){
+        var ok = tm[id] || nameOf(li).indexOf(kw)>=0;
+        li.style.display = ok?'':'none';
+        if(ok) h++;
+      });
+      hit[id]=h;
+      s.style.display = (h>0 || (lis.length===0 && tm[id])) ? '' : 'none';
+    });
+    secs.forEach(function(s){
+      if(s.style.display==='none') return;
+      var p=s.getAttribute('data-p');
+      if(!p || p==='0') return;
+      var ps=secOf(p);
+      if(ps) ps.style.display='';
+    });
+    var total=0, groups=0;
+    secs.forEach(function(s){
+      var id=s.getAttribute('data-id');
+      if(hit[id]>0){ total+=hit[id]; groups++; }
+    });
+    res.textContent = total ? ('找到 '+total+' 个软件，分布在 '+groups+' 个分组') : '没有找到，换个词试试，或者点清空看全部。';
+  }
+  q.addEventListener('input', run);
+  var c=document.getElementById('dlclr');
+  if(c) c.addEventListener('click', function(){ q.value=''; run(); q.focus(); });
+})();
+</script>`;
+}
+
 function dlTile(it) {
   const label = it.direct ? "下载 " + it.name : "打开 " + it.name + " 官网";
   const tgt = it.direct ? "" : ' target="_blank"';
@@ -868,7 +933,7 @@ async function pageDownload(req, env, owner, uiOpt, dlOpt) {
   const catById = new Map(cats.map((c) => [Number(c.id), c]));
   const kidsOf = (pid) => cats.filter((c) => Number(c.parent || 0) === pid && !Number(c.hidden));
   const catSec = (c, level) => {
-    const own = `<section class="cat${level ? " sub" : ""}">${level === 0 ? `<h2 data-nav="z">${esc(c.name)}</h2>` : `<h3 data-nav="z">${esc(c.name)}</h3>`}<ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`;
+    const own = `<section class="cat${level ? " sub" : ""}" data-id="${c.id}" data-p="${Number(c.parent || 0)}">${level === 0 ? `<h2 data-nav="z">${esc(c.name)}</h2>` : `<h3 data-nav="z">${esc(c.name)}</h3>`}<ul class="list">${tilesOf(c.id).map(dlTile).join("")}</ul></section>`;
     if (level) return own;
     return own + kidsOf(Number(c.id)).map((k) => catSec(k, 1)).join("");
   };
