@@ -256,7 +256,7 @@ async function sendMail(env, to, subject, body, kind = "") {
 const CSS_VER = "__CSS_VER__";
 const SITE_CSS = __CSS__;
 
-const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17, bgh: "", bgv: "", bgon: 0, bgop: 40 };
+const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17, bgh: "", bgv: "", bgon: 0, bgop: 40, carda: 100 };
 const URL_OK = (v) => /^https?:\/\/[^\s"'<>]+$/i.test(String(v || ""));
 const bgSafe = (v) => String(v || "").replace(/["'\\()<>;]/g, "").slice(0, 300);
 let GLOBAL_UI = { ...DEF_UI };
@@ -303,6 +303,7 @@ async function uiOf(env, uid) {
       else if (k === "bgv") out.bgv = URL_OK(v) ? v.slice(0, 300) : "";
       else if (k === "bgon") out.bgon = v === "1" ? 1 : 0;
       else if (k === "bgop") { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 100) out.bgop = Math.round(n); else out.bgop = 0; }
+      else if (k === "carda") { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 100) out.carda = Math.round(n); }
     }
   } catch (e) {}
   return out;
@@ -354,9 +355,16 @@ function uiStyle(ui) {
     lp.push("--btn-fg:" + (lumOf(lb) > 0.55 ? "#111111" : "#ffffff") + ";");
   }
   const light = lp.length ? "body.light{" + lp.join("") + "}" : "";
+  let card = "";
+  const ca = Number(ui.carda);
+  if (Number.isFinite(ca) && ca >= 0 && ca < 100) {
+    const a = (ca / 100).toFixed(2);
+    card = "section.cat,.blk,form.card{background:rgba(29,29,29," + a + ");}"
+      + "body.light section.cat,body.light .blk,body.light form.card{background:rgba(255,255,255," + a + ");}";
+  }
   const bg = bgStyle(bgOf(ui));
-  if (!dark && !light && !bg) return "";
-  return "<style>" + dark + light + bg + "</style>";
+  if (!dark && !light && !bg && !card) return "";
+  return "<style>" + dark + light + card + bg + "</style>";
 }
 
 async function bumpVisit(env) {
@@ -1449,6 +1457,8 @@ function pageAppearanceForm(u0, msg, opt = {}) {
     <label class="cchk"><input type="checkbox" name="bgon" value="1"${us.ui_bgon === "1" ? " checked" : ""}> 开启半透明遮罩，保证背景图上的文字看得清</label>
     <label for="ap_bgop">遮罩深度 · 0 到 100（留空默认 40，数字越大背景越淡）</label>
     <input id="ap_bgop" name="bgop" type="number" inputmode="numeric" min="0" max="100" value="${esc(us.ui_bgop || "")}" placeholder="默认 40">
+    <label for="ap_carda">卡片透明度 · 0 到 100（100 完全不透明，0 全透明，留空默认 100）</label>
+    <input id="ap_carda" name="carda" type="number" inputmode="numeric" min="0" max="100" value="${esc(us.ui_carda || "")}" placeholder="默认 100">
     <p><button type="submit">保存外观设置</button></p>
   </form>
   <form class="card" method="post" action="${opt.action || "/mysite?tab=appearance"}" onsubmit="return confirm('确定把外观恢复成全站默认吗？')">
@@ -1487,7 +1497,7 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   if (!f) { await load(); return ok(pageAppearanceForm(u0, "", opt)); }
   const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
   if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, "", opt), 400); }
-  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd", "ui_bgh", "ui_bgv", "ui_bgon", "ui_bgop"];
+  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd", "ui_bgh", "ui_bgv", "ui_bgon", "ui_bgop", "ui_carda"];
   const setK = async (k, v) => {
     if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
     else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(u0.id, k).run();
@@ -1518,6 +1528,9 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   const bgop = (Number.isFinite(bgopn) && bgopn >= 0 && bgopn <= 100) ? String(Math.round(bgopn)) : "";
   await setK("ui_h2a", h2a); await setK("ui_iszm", iszm); await setK("ui_iszd", iszd);
   await setK("ui_bgh", bgh); await setK("ui_bgv", bgv); await setK("ui_bgon", bgon); await setK("ui_bgop", bgop);
+  const cardan = Number(g("carda"));
+  const carda = (Number.isFinite(cardan) && cardan >= 0 && cardan <= 100) ? String(Math.round(cardan)) : "";
+  await setK("ui_carda", carda);
   await load();
   return ok(pageAppearanceForm(u0, "外观设置已保存，前台立即生效。", opt));
 }
