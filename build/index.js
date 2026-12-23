@@ -256,7 +256,7 @@ async function sendMail(env, to, subject, body, kind = "") {
 const CSS_VER = "86b3bdf3";
 const SITE_CSS = "\n:root{\n  --bg:#121212; --fg:#ffffff; --dim:#b3b3b3; --card:#1d1d1d; --line:#3a3a3a;\n  --accent:#ffffff; --accent-fg:#111111; --focus:#ffd166;\n  --title-c:#7fd1a8; --btn-c:#ffd166; --btn-fg:#111111;\n  --base-font:18px; --cm:4; --cd:5; --wrapmax:1340px;\n}\nbody.light{\n  --bg:#ffffff; --fg:#111111; --dim:#555555; --card:#ffffff; --line:#c8c8c8;\n  --accent:#111111; --accent-fg:#ffffff; --focus:#0a58ca;\n  --title-c:#1d6f4a; --btn-c:#7a5200; --btn-fg:#ffffff;\n}\n*{box-sizing:border-box}\nhtml{-webkit-text-size-adjust:100%;touch-action:pan-x pan-y;-ms-touch-action:pan-x pan-y}\nbody{margin:0;background:var(--bg);color:var(--fg);font-family:\"Microsoft YaHei\",\"PingFang SC\",\"Noto Sans CJK SC\",sans-serif;font-size:var(--base-font);line-height:1.7}\n.wrap{max-width:900px;margin:0 auto;padding:10px 6px}\n@media (min-width:900px){\n  .wrap{max-width:var(--wrapmax);padding:12px 8px}\n  ul.list{grid-template-columns:repeat(var(--cd),minmax(0,1fr))}\n  ul.list li a{font-size:var(--item-size-d,17px);padding:16px 8px;min-height:60px}\n  section.cat{padding:24px 20px}\n  section.cat h2{font-size:22px}\n  .hdtitle{font-size:17px}\n  .hdrnav a,#themeBtn{font-size:16px;padding:8px 12px}\n  .hint,p.plead{font-size:17px}\n  h1.ptitle{font-size:27px}\n  .searchbar input,.searchbar select,.searchbar button{font-size:17px}\n  table{font-size:17px}\n  footer.site{font-size:18px}\n  footer.site .footer-custom{font-size:17px}\n  footer.site .footer-icp{font-size:16px}\n  .contact-line{font-size:17px}\n  .footer-quote{font-size:16px}\n  .footer-info{font-size:17px}\n  .social-container svg{width:22px;height:22px}\n  .social-container a{padding:0 12px}\n}\n@media (min-width:1440px){\n  .wrap{max-width:var(--wrapmax)}\n}\na{color:var(--accent);text-decoration:underline;text-underline-offset:3px}\na:focus,button:focus,input:focus,h2:focus,textarea:focus,select:focus{outline:none}\nheader{display:block;padding:8px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;background:var(--bg)}\n.hdtop{display:flex;justify-content:space-between;align-items:center;gap:8px}\n.hdtitle{font-size:15px;font-weight:bold;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.hdtitle a{color:var(--fg);text-decoration:none}\n.hdrnav{display:flex;gap:6px;align-items:center;flex-wrap:nowrap;flex:0 0 auto}\n.hdrnav a{display:inline-block;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:14px;text-align:center;text-decoration:none;white-space:nowrap;line-height:1.5}\n.hdrow2{margin-top:8px;overflow-x:auto}\n#themeBtn{min-width:2.6em;padding:6px 10px;font-size:14px}\nbutton,.btn{font:inherit;background:var(--btn-c);color:var(--btn-fg);border:none;border-radius:6px;padding:8px 14px;cursor:pointer}\nbutton.ghost,.btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}\n#themeBtn{min-width:2.6em;padding:8px 10px}\n.btn{display:inline-block;text-decoration:none}\nsection.cat{margin:30px 0;background:var(--card);border-radius:12px;padding:20px 14px}\n.blk{background:var(--card);border-radius:12px;padding:16px 14px;margin:18px 0}\n.blk h2{font-size:18px;margin:0 0 10px;color:var(--title-c)}\nsection.cat h2{font-size:19px;margin:0 0 16px;color:var(--title-c);text-align:var(--h2-align,left)}\nsection.cat.sub{margin:14px 0 0 16px}\nsection.cat.sub h3{font-size:17px;margin:0 0 12px;color:var(--title-c);text-align:var(--h2-align,left)}\nul.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--cm),minmax(0,1fr));gap:10px}\nul.list li{position:relative;display:block}\nul.list li a{color:var(--fg);display:block;padding:14px 6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--item-size-m,14px);line-height:1.45;min-height:52px;box-sizing:border-box}\nul.list li a:hover,ul.list li a:focus{border-color:var(--accent)}\nul.list li a span{display:inline-block;white-space:nowrap}\nul.list li a.marq span{animation:mq var(--dur,4s) ease-in-out infinite alternate}\n@keyframes mq{from{transform:translateX(var(--half,0px))}to{transform:translateX(calc(var(--half,0px) * -1))}}\nul.list li button{position:absolute;top:1px;right:1px;font-size:12px;padding:1px 5px;border-radius:4px;opacity:.8;line-height:1.4}\nform.card{background:var(--card);border-radius:10px;padding:16px;margin:18px 0}\n.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}\n.tabs a{padding:8px 16px;border-radius:8px;background:var(--card);color:var(--fg);text-decoration:none;font-size:16px;border:1px solid var(--line)}\n.tabs a[aria-current=page]{background:var(--btn-c);color:var(--btn-fg);border-color:var(--btn-c)}\n.dlrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}\n.dlrow input[type=text],.dlrow input:not([type]),.dlrow select{flex:1 1 120px;min-width:90px}\n.dlrow input[type=number]{flex:0 0 90px;width:90px}\n.dlrow .cchk{display:flex;align-items:center;gap:6px;flex:0 0 auto}\n.colrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}\n.colrow input[type=color]{width:64px;height:42px;padding:2px;flex:0 0 auto}\n.colrow input[type=text],.colrow input:not([type]){flex:1 1 120px}\n.presets{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 14px}\n.dang{background:var(--line)!important;color:var(--fg)!important}\nform.card label{display:block;margin:12px 0 4px;font-weight:bold}\nform.card input{width:100%;font:inherit;padding:10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}\nform.card textarea{width:100%;font:inherit;padding:10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);resize:vertical}\n.pghd{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:26px 0 10px;padding-top:14px;border-top:1px solid var(--line)}\n.pghd h2{margin:0;font-size:18px}\n.btn{display:inline-block;padding:9px 14px;border-radius:8px;background:var(--btn-c);color:var(--btn-fg);text-decoration:none;font-size:16px}\n.adminnav{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0 0 18px}\n.adminnav a{display:inline-block;padding:9px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line);text-decoration:none;color:var(--fg);font-size:16px}\n.adminnav a[aria-current=\"true\"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}\n.hint{color:var(--dim);font-size:15px}\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}\nfooter.site .footer-custom{margin:8px 0 0;font-size:14px;line-height:1.7}\nfooter.site .footer-icp{margin:8px 0 0;text-align:center;font-size:13px}\nfooter.site .footer-icp a{color:var(--dim)}\nfooter.site{margin-top:36px;padding-top:12px;border-top:1px solid var(--line);color:var(--dim);font-size:15px}\n.social-container{display:flex;justify-content:center;align-items:center;margin:0;padding-bottom:12px}\n.social-container a{display:inline-flex;align-items:center;justify-content:center;padding:0 10px;color:var(--dim);text-decoration:none}\n.social-container a:hover,.social-container a:focus{color:var(--accent)}\n.social-container svg{width:18px;height:18px;fill:currentColor;display:block}\n.contact-line{font-size:14px;margin:0;text-align:center;color:var(--dim)}\n.footer-quote{font-size:13px;margin:0;line-height:1.9;text-align:center}\n.footer-quote .q{color:var(--accent)}\n.footer-info{font-size:14px;margin:6px 0 0;text-align:center;color:var(--dim)}\n.searchbar{display:flex;gap:8px;margin:12px 0}\n.searchbar input{flex:1 1 auto;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);min-width:0}\n.searchbar select{font:inherit;font-size:15px;padding:10px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);flex:0 0 auto}\n.searchbar button{padding:10px 14px;flex:0 0 auto}\n.msg{padding:12px 14px;border-radius:8px;margin:14px 0;border:1px solid var(--line)}\n.err{border-color:#c0392b}\n.ok{border-color:var(--accent)}\n.vcode{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}\ntable{width:100%;border-collapse:collapse}\ntd,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}\n#live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}\nh1.ptitle{font-size:23px;margin:18px 0 6px}\np.plead{margin:0 0 14px;font-size:15px;color:var(--dim)}\n";
 
-const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17, bgh: "", bgv: "", bgon: 0, bgop: 40, carda: 100 };
+const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17, bgh: "", bgv: "", bghl: "", bgvl: "", bgon: 0, bgop: 40, carda: 100 };
 const URL_OK = (v) => /^https?:\/\/[^\s"'<>]+$/i.test(String(v || ""));
 const bgSafe = (v) => String(v || "").replace(/["'\\()<>;]/g, "").slice(0, 300);
 let GLOBAL_UI = { ...DEF_UI };
@@ -301,6 +301,8 @@ async function uiOf(env, uid) {
       else if (k === "iszd") { const n = Number(v); if (Number.isFinite(n) && n >= 12 && n <= 20) out.iszd = Math.round(n); }
       else if (k === "bgh") out.bgh = URL_OK(v) ? v.slice(0, 300) : "";
       else if (k === "bgv") out.bgv = URL_OK(v) ? v.slice(0, 300) : "";
+      else if (k === "bghl") out.bghl = URL_OK(v) ? v.slice(0, 300) : "";
+      else if (k === "bgvl") out.bgvl = URL_OK(v) ? v.slice(0, 300) : "";
       else if (k === "bgon") out.bgon = v === "1" ? 1 : 0;
       else if (k === "bgop") { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 100) out.bgop = Math.round(n); else out.bgop = 0; }
       else if (k === "carda") { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 100) out.carda = Math.round(n); }
@@ -312,26 +314,33 @@ async function uiOf(env, uid) {
 function bgOf(ui) {
   if (!ui) return null;
   const h = bgSafe(ui.bgh), v = bgSafe(ui.bgv);
-  if (!h && !v) return null;
+  const hl = bgSafe(ui.bghl), vl = bgSafe(ui.bgvl);
+  if (!h && !v && !hl && !vl) return { h: "", v: "", hl: "", vl: "", op: 0 };
   let op = Number(ui.bgop);
   if (!Number.isFinite(op)) op = 40;
   op = Number(ui.bgon) ? Math.min(100, Math.max(0, op)) / 100 : 0;
-  return { h, v, op };
+  return { h, v, hl, vl, op };
 }
 
 function bgStyle(bg) {
-  if (!bg || (!bg.h && !bg.v)) return "";
-  const grad = (rgb) => (bg.op > 0 ? `linear-gradient(rgba(${rgb},${bg.op}),rgba(${rgb},${bg.op})),` : "");
-  const img = (u) => `url("${u}")`;
-  const bodyRule = (cbg) =>
-    `body{background-image:${grad("0,0,0")}${img(cbg)};background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;background-color:var(--bg);}`;
-  const lightRule = (cbg) =>
-    `body.light{background-image:${grad("255,255,255")}${img(cbg)};}`;
-  const pick = bg.h || bg.v;
-  if (bg.h && bg.v) {
-    return `${bodyRule(bg.h)}${lightRule(bg.h)}@media (max-width:767px){${bodyRule(bg.v)}${lightRule(bg.v)}}`;
+  if (!bg) return "";
+  const op = bg.op || 0;
+  const grad = (rgb) => (op > 0 ? `linear-gradient(rgba(${rgb},${op}),rgba(${rgb},${op})),` : "");
+  const fill = "background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;background-color:var(--bg);";
+  const darkRule = (sel, u) => `${sel}{background-image:${grad("0,0,0")}url("${u}");${fill}}`;
+  const liteRule = (sel, u) => `${sel}{background-image:url("${u}");${fill}}`;
+  let out = "";
+  if (bg.h || bg.v) {
+    if (bg.h && bg.v) out += darkRule("body", bg.h) + `@media (max-width:767px){${darkRule("body", bg.v)}}`;
+    else out += darkRule("body", bg.h || bg.v);
   }
-  return `${bodyRule(pick)}${lightRule(pick)}`;
+  if (bg.hl || bg.vl) {
+    if (bg.hl && bg.vl) out += liteRule("body.light", bg.hl) + `@media (max-width:767px){${liteRule("body.light", bg.vl)}}`;
+    else out += liteRule("body.light", bg.hl || bg.vl);
+  } else {
+    out += "body.light{background-image:none;}";
+  }
+  return out;
 }
 
 function uiStyle(ui) {
@@ -1463,6 +1472,10 @@ function pageAppearanceForm(u0, msg, opt = {}) {
     <input id="ap_bgh" name="bgh" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_bgh || "")}" placeholder="https://example.com/bg-wide.jpg">
     <label for="ap_bgv">竖版背景图网址 · 手机用（留空则手机也用横版图）</label>
     <input id="ap_bgv" name="bgv" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_bgv || "")}" placeholder="https://example.com/bg-tall.jpg">
+    <label for="ap_bghl">亮色主题横版背景图网址 · 切到亮色时用（留空则亮色模式不铺背景）</label>
+    <input id="ap_bghl" name="bghl" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_bghl || "")}" placeholder="https://example.com/bg-light-wide.jpg">
+    <label for="ap_bgvl">亮色主题竖版背景图网址 · 亮色时手机用（留空则手机用亮色横版图）</label>
+    <input id="ap_bgvl" name="bgvl" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_bgvl || "")}" placeholder="https://example.com/bg-light-tall.jpg">
     <label class="cchk"><input type="checkbox" name="bgon" value="1"${us.ui_bgon === "1" ? " checked" : ""}> 开启半透明遮罩，保证背景图上的文字看得清</label>
     <label for="ap_bgop">遮罩深度 · 0 到 100（留空默认 40，数字越大背景越淡）</label>
     <input id="ap_bgop" name="bgop" type="number" inputmode="numeric" min="0" max="100" value="${esc(us.ui_bgop || "")}" placeholder="默认 40">
@@ -1506,7 +1519,7 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   if (!f) { await load(); return ok(pageAppearanceForm(u0, "", opt)); }
   const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
   if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, "", opt), 400); }
-  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd", "ui_bgh", "ui_bgv", "ui_bgon", "ui_bgop", "ui_carda"];
+  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd", "ui_bgh", "ui_bgv", "ui_bghl", "ui_bgvl", "ui_bgon", "ui_bgop", "ui_carda"];
   const setK = async (k, v) => {
     if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
     else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(u0.id, k).run();
@@ -1536,7 +1549,10 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   const bgopn = Number(g("bgop"));
   const bgop = (Number.isFinite(bgopn) && bgopn >= 0 && bgopn <= 100) ? String(Math.round(bgopn)) : "";
   await setK("ui_h2a", h2a); await setK("ui_iszm", iszm); await setK("ui_iszd", iszd);
-  await setK("ui_bgh", bgh); await setK("ui_bgv", bgv); await setK("ui_bgon", bgon); await setK("ui_bgop", bgop);
+  const bghl = URL_OK(g("bghl")) ? g("bghl").slice(0, 300) : "";
+  const bgvl = URL_OK(g("bgvl")) ? g("bgvl").slice(0, 300) : "";
+  await setK("ui_bgh", bgh); await setK("ui_bgv", bgv); await setK("ui_bghl", bghl); await setK("ui_bgvl", bgvl);
+  await setK("ui_bgon", bgon); await setK("ui_bgop", bgop);
   const cardan = Number(g("carda"));
   const carda = (Number.isFinite(cardan) && cardan >= 0 && cardan <= 100) ? String(Math.round(cardan)) : "";
   await setK("ui_carda", carda);
