@@ -13,6 +13,7 @@ export default {
     try {
       await loadSettings(env);
       GLOBAL_UI = await uiOf(env, await adminUidOf(env));
+      if (p.startsWith("/admin")) GLOBAL_UI = Object.assign({}, GLOBAL_UI, { bgh: "", bgv: "", bgon: 0 });
       GLOBAL_DL = Object.assign(await dlMetaOf(env, await adminUidOf(env)), { href: "/download" });
       GLOBAL_PAGES = await dlLinksOf(env, "admin", await adminUidOf(env));
       if (p === "/") return await pageHome(req, env);
@@ -255,7 +256,9 @@ async function sendMail(env, to, subject, body, kind = "") {
 const CSS_VER = "__CSS_VER__";
 const SITE_CSS = __CSS__;
 
-const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17 };
+const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17, bgh: "", bgv: "", bgon: 0, bgop: 40 };
+const URL_OK = (v) => /^https?:\/\/[^\s"'<>]+$/i.test(String(v || ""));
+const bgSafe = (v) => String(v || "").replace(/["'\\()<>;]/g, "").slice(0, 300);
 let GLOBAL_UI = { ...DEF_UI };
 let ADMIN_UID = 0;
 
@@ -296,13 +299,42 @@ async function uiOf(env, uid) {
       else if (k === "h2a") out.h2a = ["left", "center", "right"].includes(v) ? v : "left";
       else if (k === "iszm") { const n = Number(v); if (Number.isFinite(n) && n >= 12 && n <= 20) out.iszm = Math.round(n); }
       else if (k === "iszd") { const n = Number(v); if (Number.isFinite(n) && n >= 12 && n <= 20) out.iszd = Math.round(n); }
+      else if (k === "bgh") out.bgh = URL_OK(v) ? v.slice(0, 300) : "";
+      else if (k === "bgv") out.bgv = URL_OK(v) ? v.slice(0, 300) : "";
+      else if (k === "bgon") out.bgon = v === "1" ? 1 : 0;
+      else if (k === "bgop") { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 100) out.bgop = Math.round(n); else out.bgop = 0; }
     }
   } catch (e) {}
   return out;
 }
 
+function bgOf(ui) {
+  if (!ui) return null;
+  const h = bgSafe(ui.bgh), v = bgSafe(ui.bgv);
+  if (!h && !v) return null;
+  let op = Number(ui.bgop);
+  if (!Number.isFinite(op)) op = 40;
+  op = Number(ui.bgon) ? Math.min(100, Math.max(0, op)) / 100 : 0;
+  return { h, v, op };
+}
+
+function bgStyle(bg) {
+  if (!bg || (!bg.h && !bg.v)) return "";
+  const grad = (rgb) => (bg.op > 0 ? `linear-gradient(rgba(${rgb},${bg.op}),rgba(${rgb},${bg.op})),` : "");
+  const img = (u) => `url("${u}")`;
+  const bodyRule = (cbg) =>
+    `body{background-image:${grad("0,0,0")}${img(cbg)};background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;background-color:var(--bg);}`;
+  const lightRule = (cbg) =>
+    `body.light{background-image:${grad("255,255,255")}${img(cbg)};}`;
+  const pick = bg.h || bg.v;
+  if (bg.h && bg.v) {
+    return `${bodyRule(bg.h)}${lightRule(bg.h)}@media (max-width:767px){${bodyRule(bg.v)}${lightRule(bg.v)}}`;
+  }
+  return `${bodyRule(pick)}${lightRule(pick)}`;
+}
+
 function uiStyle(ui) {
-  if (!ui) return "";
+  if (!ui) ui = DEF_UI;
   const p = [];
   if (ui.title_c) p.push("--title-c:" + ui.title_c + ";");
   if (ui.btn_c) { p.push("--btn-c:" + ui.btn_c + ";"); p.push("--btn-fg:" + (lumOf(ui.btn_c) > 0.6 ? "#111111" : "#ffffff") + ";"); }
@@ -313,8 +345,7 @@ function uiStyle(ui) {
   if (ui.h2a) p.push("--h2-align:" + ui.h2a + ";");
   if (ui.iszm) p.push("--item-size-m:" + ui.iszm + "px;");
   if (ui.iszd) p.push("--item-size-d:" + ui.iszd + "px;");
-  if (!p.length) return "";
-  const dark = ":root{" + p.join("") + "}";
+  const dark = p.length ? ":root{" + p.join("") + "}" : "";
   const lp = [];
   if (ui.title_c) lp.push("--title-c:" + (lumOf(ui.title_c) > 0.55 ? dimHex(ui.title_c, 0.45) : ui.title_c) + ";");
   if (ui.btn_c) {
@@ -322,7 +353,10 @@ function uiStyle(ui) {
     lp.push("--btn-c:" + lb + ";");
     lp.push("--btn-fg:" + (lumOf(lb) > 0.55 ? "#111111" : "#ffffff") + ";");
   }
-  return "<style>" + dark + "body.light{" + lp.join("") + "}</style>";
+  const light = lp.length ? "body.light{" + lp.join("") + "}" : "";
+  const bg = bgStyle(bgOf(ui));
+  if (!dark && !light && !bg) return "";
+  return "<style>" + dark + light + bg + "</style>";
 }
 
 async function bumpVisit(env) {
@@ -1020,7 +1054,7 @@ async function pageMe(req, env) {
     <label for="s_desc">说明</label><input id="s_desc" name="desc" maxlength="100">
     <p><button type="submit">提交审核</button></p>
   </form>`;
-  return new Response(html(body, { title: "个人中心", user, showDl: false, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: "个人中心", user, ui: await uiOf(env, u.id), showDl: false, showSet: true }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 async function meEditPriv(req, env) {
@@ -1407,6 +1441,14 @@ function pageAppearanceForm(u0, msg, opt = {}) {
     <input id="ap_iszm" name="iszm" type="number" inputmode="numeric" min="12" max="20" value="${esc(us.ui_iszm || "")}" placeholder="默认 14">
     <label for="ap_iszd">导航内容文字大小 · 电脑（12 到 20，留空默认 17）</label>
     <input id="ap_iszd" name="iszd" type="number" inputmode="numeric" min="12" max="20" value="${esc(us.ui_iszd || "")}" placeholder="默认 17">
+    <h3>背景图</h3>
+    <label for="ap_bgh">横版背景图网址 · 电脑和平板用（留空不铺背景）</label>
+    <input id="ap_bgh" name="bgh" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_bgh || "")}" placeholder="https://example.com/bg-wide.jpg">
+    <label for="ap_bgv">竖版背景图网址 · 手机用（留空则手机也用横版图）</label>
+    <input id="ap_bgv" name="bgv" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_bgv || "")}" placeholder="https://example.com/bg-tall.jpg">
+    <label class="cchk"><input type="checkbox" name="bgon" value="1"${us.ui_bgon === "1" ? " checked" : ""}> 开启半透明遮罩，保证背景图上的文字看得清</label>
+    <label for="ap_bgop">遮罩深度 · 0 到 100（留空默认 40，数字越大背景越淡）</label>
+    <input id="ap_bgop" name="bgop" type="number" inputmode="numeric" min="0" max="100" value="${esc(us.ui_bgop || "")}" placeholder="默认 40">
     <p><button type="submit">保存外观设置</button></p>
   </form>
   <form class="card" method="post" action="${opt.action || "/mysite?tab=appearance"}" onsubmit="return confirm('确定把外观恢复成全站默认吗？')">
@@ -1438,13 +1480,14 @@ function pageAppearanceForm(u0, msg, opt = {}) {
 }
 
 async function pageAppearance(req, env, u0, user, form, opt = {}) {
-  const ok = (b, st = 200) => new Response(html(b, { title: "外观设置", user, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const aui = await uiOf(env, u0.id);
+  const ok = (b, st = 200) => new Response(html(b, { title: "外观设置", user, ui: aui, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   const load = async () => { u0.__us = await userSettings(env, u0.id); return u0; };
   const f = form || (req.method === "GET" ? null : await req.formData());
   if (!f) { await load(); return ok(pageAppearanceForm(u0, "", opt)); }
   const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
   if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, "", opt), 400); }
-  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd"];
+  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd", "ui_bgh", "ui_bgv", "ui_bgon", "ui_bgop"];
   const setK = async (k, v) => {
     if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
     else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(u0.id, k).run();
@@ -1468,7 +1511,13 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   const iszd = (Number.isFinite(iszdn) && iszdn >= 12 && iszdn <= 20) ? String(Math.round(iszdn)) : "";
   await setK("ui_title_c", tc); await setK("ui_btn_c", bc);
   await setK("ui_font", font); await setK("ui_cm", cm); await setK("ui_cd", cd); await setK("ui_w", w);
+  const bgh = URL_OK(g("bgh")) ? g("bgh").slice(0, 300) : "";
+  const bgv = URL_OK(g("bgv")) ? g("bgv").slice(0, 300) : "";
+  const bgon = g("bgon") === "1" ? "1" : "";
+  const bgopn = Number(g("bgop"));
+  const bgop = (Number.isFinite(bgopn) && bgopn >= 0 && bgopn <= 100) ? String(Math.round(bgopn)) : "";
   await setK("ui_h2a", h2a); await setK("ui_iszm", iszm); await setK("ui_iszd", iszd);
+  await setK("ui_bgh", bgh); await setK("ui_bgv", bgv); await setK("ui_bgon", bgon); await setK("ui_bgop", bgop);
   await load();
   return ok(pageAppearanceForm(u0, "外观设置已保存，前台立即生效。", opt));
 }
@@ -2134,7 +2183,8 @@ async function pageSettings(req, env) {
   const user = await session(req, env, "sid");
   if (!user) return redirect("/login");
   const og = new URL(req.url).origin;
-  const ok = (b, st = 200) => new Response(html(b, { title: "用户设置", user, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  const sui = await uiOf(env, user.id);
+  const ok = (b, st = 200) => new Response(html(b, { title: "用户设置", user, ui: sui, noSetLink: true }), { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
   if (req.method === "GET") {
     const u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
     return ok(settingsForm(u, "", og));
@@ -2317,7 +2367,7 @@ async function pageShare(req, env, token) {
   const merged = sites.filter((s) => !hid.has(s.id)).concat(priv);
   const groups = groupByCat(merged, order, rename);
   const body = `<p class="hint">这是一个只读分享页，站点由页主挑选。</p>${renderGroups(groups)}`;
-  return new Response(html(body, { title: "分享的导航页" }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
+  return new Response(html(body, { title: "分享的导航页", ui: await uiOf(env, row.user_id) }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, must-revalidate" } });
 }
 
 /* ---------- 注册邮箱验证码 ---------- */
