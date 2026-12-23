@@ -1527,18 +1527,25 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
   if (cur) {
     const { cats, items } = await dlLoad(env, owner, cur.id);
     const catNameById = new Map(cats.map((c) => [Number(c.id), c.name]));
-    const catDisp = (c) => {
-      const p = Number(c.parent || 0);
-      const pn = p ? catNameById.get(p) : "";
-      return pn && pn !== c.name ? pn + " / " + c.name : c.name;
+    const topCats = cats.filter((c) => !Number(c.parent || 0) || !catNameById.has(Number(c.parent)));
+    const kidsOfCat = (id) => cats.filter((c) => Number(c.parent || 0) === Number(id));
+    const catGrouped = (sel, zeroLabel) => {
+      const mkOpt = (c, selVal) => `<option value="${c.id}"${Number(selVal) === Number(c.id) ? " selected" : ""}>${esc(c.name)}</option>`;
+      let out = zeroLabel !== null ? `<option value="0"${!Number(sel) ? " selected" : ""}>${zeroLabel}</option>` : "";
+      out += topCats.map((c) => mkOpt(c, sel)).join("");
+      topCats.forEach((r) => {
+        const kids = kidsOfCat(r.id);
+        if (kids.length) out += `<optgroup label="${esc(r.name)} 的子分类">${kids.map((k) => mkOpt(k, sel)).join("")}</optgroup>`;
+      });
+      return out;
     };
-    const catOpts = (sel) => cats.map((c) => `<option value="${c.id}"${Number(sel) === Number(c.id) ? " selected" : ""}>${esc(catDisp(c))}</option>`).join("");
-    const parentOpts = (sel) => `<option value="0"${!Number(sel) ? " selected" : ""}>顶层（不挂上级）</option>` + cats.map((c) => `<option value="${c.id}"${Number(sel) === Number(c.id) ? " selected" : ""}>${esc(catDisp(c))}</option>`).join("");
+    const catOpts = (sel) => catGrouped(sel, null);
+    const parentOpts = (sel) => catGrouped(sel, "顶层（不挂上级）");
     const catRows = cats.map((c) => `<form class="dlrow" method="post" action="${action}">
       <input type="hidden" name="page" value="${cur.id}"><input type="hidden" name="id" value="${c.id}">
       <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
       <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越小越靠前">
-      <select name="parent" aria-label="上级分组，原来是${esc(c.parent ? (cats.find((x) => Number(x.id) === Number(c.parent)) || {}).name || "顶层" : "顶层")}">${`<option value="0"${!Number(c.parent) ? " selected" : ""}>顶层（不挂上级）</option>` + cats.map((x) => `<option value="${x.id}"${Number(c.parent) === Number(x.id) ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <select name="parent" aria-label="上级分组，原来是${esc(c.parent ? (catNameById.get(Number(c.parent)) || "顶层") : "顶层")}">${parentOpts(c.parent)}</select>
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlcat_upd">保存</button>
       <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的条目会一起删掉。')">删除</button>
@@ -1561,7 +1568,7 @@ async function dlPagesAdmin(env, owner, uid, opt = {}) {
       <input type="hidden" name="act" value="dlcat_add"><input type="hidden" name="page" value="${cur.id}">
       <input name="name" placeholder="新分组名称" aria-label="新分组名称" maxlength="20" required>
       <input name="sort" type="number" value="0" aria-label="新分组排序">
-      <select name="parent" aria-label="新分组的上级分组"><option value="0">顶层（不挂上级）</option>${cats.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>
+      <select name="parent" aria-label="新分组的上级分组">${parentOpts(0)}</select>
       <button type="submit">新增分组</button>
     </form>
     <h2>页面「${esc(cur.name)}」的内容管理</h2>
@@ -1915,12 +1922,26 @@ async function pageDlMenu(req, env) {
   const us = await userSettings(env, u0.id);
   const { cats, items } = await dlLoad(env, owner);
   const href = owner === "admin" ? "/download" : "/" + encodeURIComponent(u0.slug || u0.username) + "/download";
-  const catOpts = (sel) => cats.map((c) => '<option value="' + c.id + '"' + (Number(sel) === Number(c.id) ? " selected" : "") + ">" + esc(c.name) + "</option>").join("");
+  const catNameById = new Map(cats.map((c) => [Number(c.id), c.name]));
+  const topCats = cats.filter((c) => !Number(c.parent || 0) || !catNameById.has(Number(c.parent)));
+  const kidsOfCat = (id) => cats.filter((c) => Number(c.parent || 0) === Number(id));
+  const catGrouped = (sel, zeroLabel) => {
+    const mkOpt = (c) => '<option value="' + c.id + '"' + (Number(sel) === Number(c.id) ? " selected" : "") + ">" + esc(c.name) + "</option>";
+    let out = zeroLabel !== null ? '<option value="0"' + (!Number(sel) ? " selected" : "") + ">" + zeroLabel + "</option>" : "";
+    out += topCats.map(mkOpt).join("");
+    topCats.forEach((r) => {
+      const kids = kidsOfCat(r.id);
+      if (kids.length) out += '<optgroup label="' + esc(r.name) + ' 的子分类">' + kids.map(mkOpt).join("") + "</optgroup>";
+    });
+    return out;
+  };
+  const catOpts = (sel) => catGrouped(sel, null);
+  const parentOpts = (sel) => catGrouped(sel, "顶层（不挂上级）");
   const catRows = cats.map((c) => `<form class="dlrow" method="post" action="/mysite/dlmenu">
       <input type="hidden" name="id" value="${c.id}">
       <input name="name" value="${esc(c.name)}" aria-label="分组名称，原来是${esc(c.name)}" maxlength="20" required>
       <input name="sort" type="number" value="${c.sort}" aria-label="分组排序，数字越小越靠前">
-      <select name="parent" aria-label="上级分组，原来是${esc(c.parent ? (cats.find((x) => Number(x.id) === Number(c.parent)) || {}).name || "顶层" : "顶层")}">${`<option value="0"${!Number(c.parent) ? " selected" : ""}>顶层（不挂上级）</option>` + cats.map((x) => `<option value="${x.id}"${Number(c.parent) === Number(x.id) ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <select name="parent" aria-label="上级分组，原来是${esc(c.parent ? (catNameById.get(Number(c.parent)) || "顶层") : "顶层")}">${parentOpts(c.parent)}</select>
       <label class="cchk"><input type="checkbox" name="hidden" value="1"${Number(c.hidden) ? " checked" : ""}> 隐藏</label>
       <button name="act" value="dlcat_upd">保存</button>
       <button name="act" value="dlcat_del" class="dang" onclick="return confirm('确定删除分组“${esc(c.name)}”吗？分组里的读屏会一起删掉。')">删除</button>
