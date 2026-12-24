@@ -114,7 +114,7 @@ function head_css() {
         . '--cm:' . max(1, (int)$u['cm']) . ';--cd:' . max(1, (int)$u['cd']) . ';'
         . '--wrapmax:' . max(900, (int)$u['wrapmax']) . 'px;--base-font:' . (int)$u['iszd'] . 'px;'
         . '--card:rgba(29,29,29,' . $a . ');}';
-    if ($a < 1) $extra .= '.light{--card:rgba(255,255,255,' . $a . ');}';
+    if ($a < 1) $extra .= 'body.light{--card:rgba(255,255,255,' . $a . ');}';
     $darkh = $u['bgh'] !== '' ? $u['bgh'] : $u['bgv'];
     $darkv = $u['bgv'] !== '' ? $u['bgv'] : $u['bgh'];
     $lighth = $u['bghl'] !== '' ? $u['bghl'] : $u['bgvl'];
