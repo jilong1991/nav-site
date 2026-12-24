@@ -622,6 +622,14 @@ function searchScript() {
       if(window.initMarq) window.initMarq();
     });
   });
+  var sel=document.getElementById('scope'), qEl=document.getElementById('q');
+  function syncPh(){
+    var bd = sel && sel.value==='bd';
+    if(!qEl) return;
+    qEl.placeholder = bd ? '输入关键词' : '搜站名';
+    qEl.setAttribute('aria-label', bd ? '输入关键词，回车用百度搜索' : '输入站点名称，回车在本站搜索');
+  }
+  if(sel){ sel.addEventListener('change', syncPh); syncPh(); }
   var c=document.getElementById('clr');
   if(c) c.addEventListener('click', function(){
     sr.innerHTML='';
