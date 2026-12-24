@@ -132,7 +132,7 @@ function head_css() {
         $extra .= 'body::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,' . $o . ');pointer-events:none;}';
         $extra .= 'body.light::before{background:rgba(255,255,255,' . $o . ');}';
     }
-    return '<link rel="stylesheet" href="/site.css"><style>' . $extra . '</style>';
+    return '<link rel="stylesheet" href="/assets/site.css"><style>' . $extra . '</style>';
 }
 
 function page_head($title, $extra_head, $hdrTitle = null) {
