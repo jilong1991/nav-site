@@ -298,7 +298,7 @@ header('Content-Type: text/html; charset=utf-8');
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>安装 龙龙视障导航 PHP 版</title>
+<title>龙龙视障导航安装程序 V1.1</title>
 <style>
 body{background:#121212;color:#fff;font:18px/1.8 "Microsoft YaHei","PingFang SC",sans-serif;margin:0;padding:20px}
 .wrap{max-width:760px;margin:0 auto}
@@ -317,7 +317,7 @@ td,th{border-bottom:1px solid #3a3a3a;padding:8px;text-align:left}
 </style>
 </head>
 <body><div class="wrap">
-<h1>安装 · 龙龙视障导航（PHP 版）</h1>
+<h1>龙龙视障导航安装程序 V1.1</h1>
 <p class="steps">第 <?php echo (int)$step; ?> 步 / 共 4 步</p>
 <?php if ($err !== ''): ?><div class="msg"><?php echo htmlspecialchars($err, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
 
