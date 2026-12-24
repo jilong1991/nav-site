@@ -33,3 +33,7 @@
 - `sites-YYYY-MM-DD.json`：每日快照（groups + sites）
 - `latest.json`：最新一份，稳定地址
 - `*.sql`：可回灌 D1 / SQLite 的语句
+
+## docs/
+
+- `deploy-ssl-aliyun-bt.md`：阿里云 ECS + 宝塔环境给站点上 Let's Encrypt 证书（acme.sh 申请、安装、nginx 443/HSTS、http 跳转、自动续期、验证方法与踩坑）
