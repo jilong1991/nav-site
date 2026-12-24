@@ -120,11 +120,11 @@ function head_css() {
     $lighth = $u['bghl'] !== '' ? $u['bghl'] : $u['bgvl'];
     $lightv = $u['bgvl'] !== '' ? $u['bgvl'] : $u['bghl'];
     if ($darkh !== '') {
-        $extra .= 'body{background-image:url("' . e($darkh) . '");background-size:cover;background-attachment:fixed;}';
-        $extra .= '@media (max-aspect-ratio:3/4){body{background-image:url("' . e($darkv) . '");}}';
+        $extra .= 'body{background-image:linear-gradient(rgba(0,0,0,0.25),rgba(0,0,0,0.25)),url("' . e($darkh) . '");background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;}';
+        $extra .= '@media (max-aspect-ratio:3/4){body{background-image:linear-gradient(rgba(0,0,0,0.25),rgba(0,0,0,0.25)),url("' . e($darkv) . '");}}';
     }
     if ($lighth !== '') {
-        $extra .= 'body.light{background-image:url("' . e($lighth) . '");}';
+        $extra .= 'body.light{background-image:url("' . e($lighth) . '");background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;}';
         $extra .= '@media (max-aspect-ratio:3/4){body.light{background-image:url("' . e($lightv) . '");}}';
     }
     if ($u['bgon']) {
