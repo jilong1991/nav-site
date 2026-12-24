@@ -3,6 +3,7 @@
 //      /admin 后台  /api/vcode 验证码  /a/<seg>.mp3 音频  /api/search 搜索  /api/click 点击统计
 
 const AUDIO = __AUDIO__;
+const BADGE = __BADGE__;
 
 const MAX_CODE_AGE = 600; // 秒
 
@@ -429,7 +430,7 @@ ${extraHead}
 <div class="wrap">
 <header>
   <div class="hdtop">
-    <p class="hdtitle"><a href="/">${esc(title)}</a></p>
+    <p class="hdtitle"><a href="/"><img class="site-badge badge-dark" src="${BADGE.dark}" alt="" aria-hidden="true"><img class="site-badge badge-light" src="${BADGE.light}" alt="" aria-hidden="true">${esc(title)}</a></p>
     <div class="hdrnav">${dlBtns}${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}

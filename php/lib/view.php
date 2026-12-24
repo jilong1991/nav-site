@@ -165,7 +165,10 @@ function page_head($title, $extra_head, $hdrTitle = null) {
     $nav = '<div class="hdrnav">' . implode('', $hdr) . '</div>';
     echo '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>' . e($title) . '</title>' . head_css() . (string)$extra_head . '</head><body>'
-        . '<header><div class="hdtop"><h1 class="hdtitle"><a href="/">' . e($hdrTitle === null ? $u['site_name'] : $hdrTitle) . '</a></h1>' . $nav . '</div></header>'
+        . '<header><div class="hdtop"><h1 class="hdtitle"><a href="/">'
+        . '<img class="site-badge badge-dark" src="/assets/img/badge-dark.png" alt="" aria-hidden="true">'
+        . '<img class="site-badge badge-light" src="/assets/img/badge-light.png" alt="" aria-hidden="true">'
+        . e($hdrTitle === null ? $u['site_name'] : $hdrTitle) . '</a></h1>' . $nav . '</div></header>'
         . '<div class="wrap">';
 }
 
