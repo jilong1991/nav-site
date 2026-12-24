@@ -116,3 +116,7 @@ td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-a
 #live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 h1.ptitle{font-size:23px;margin:18px 0 6px}
 p.plead{margin:0 0 14px;font-size:15px;color:var(--dim)}
+
+/* 亮色主题：站点格子也纯透明，和背景图融在一起（暗色保持深色底） */
+body.light ul.list li a{background:transparent}
+body.light ul.list li a:hover,body.light ul.list li a:focus{background:var(--hoverc)}
