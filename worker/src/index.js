@@ -264,7 +264,7 @@ async function sendMail(env, to, subject, body, kind = "") {
 const CSS_VER = "__CSS_VER__";
 const SITE_CSS = __CSS__;
 
-const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17, bgh: "", bgv: "", bghl: "", bgvl: "", bgon: 0, bgop: 40, carda: 100 };
+const DEF_UI = { title_c: "", btn_c: "", font: 18, cm: 4, cd: 5, wrapmax: 1340, h2a: "left", iszm: 14, iszd: 17, bgh: "", bgv: "", bghl: "", bgvl: "", badge_dark: "", badge_light: "", bgon: 0, bgop: 40, carda: 100 };
 const URL_OK = (v) => /^https?:\/\/[^\s"'<>]+$/i.test(String(v || ""));
 const bgSafe = (v) => String(v || "").replace(/["'\\()<>;]/g, "").slice(0, 300);
 let GLOBAL_UI = { ...DEF_UI };
@@ -311,6 +311,8 @@ async function uiOf(env, uid) {
       else if (k === "bgv") out.bgv = URL_OK(v) ? v.slice(0, 300) : "";
       else if (k === "bghl") out.bghl = URL_OK(v) ? v.slice(0, 300) : "";
       else if (k === "bgvl") out.bgvl = URL_OK(v) ? v.slice(0, 300) : "";
+      else if (k === "badge_dark") out.badge_dark = URL_OK(v) ? v.slice(0, 300) : "";
+      else if (k === "badge_light") out.badge_light = URL_OK(v) ? v.slice(0, 300) : "";
       else if (k === "bgon") out.bgon = v === "1" ? 1 : 0;
       else if (k === "bgop") { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 100) out.bgop = Math.round(n); else out.bgop = 0; }
       else if (k === "carda") { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 100) out.carda = Math.round(n); }
@@ -406,6 +408,7 @@ function html(body, opts = {}) {
   const mailHref = S.mail_url ? (/^mailto:/i.test(S.mail_url) ? S.mail_url : "mailto:" + S.mail_url) : "";
   const { title = S.site_name || "龙龙导航", user = null, admin = false, extraHead = "" } = opts;
   const adminLink = (user && user.username === "jilong1991") ? `<a href="/admin" aria-label="进入后台管理">后台</a>` : "";
+  const ui = opts.ui || GLOBAL_UI;
   const logged = !!(user || admin);
   const setLink = (logged && opts.showSet) ? `<a href="/settings" aria-label="设置">设置</a>` : "";
   const loginLink = logged ? "" : `<a href="/login" aria-label="登录">登录</a>`;
@@ -430,7 +433,7 @@ ${extraHead}
 <div class="wrap">
 <header>
   <div class="hdtop">
-    <p class="hdtitle"><a href="/"><img class="site-badge badge-dark" src="${BADGE.dark}" alt="" aria-hidden="true"><img class="site-badge badge-light" src="${BADGE.light}" alt="" aria-hidden="true">${esc(title)}</a></p>
+    <p class="hdtitle"><a href="/"><img class="site-badge badge-dark" src="${esc(ui.badge_dark || BADGE.dark)}" alt="" aria-hidden="true"><img class="site-badge badge-light" src="${esc(ui.badge_light || BADGE.light)}" alt="" aria-hidden="true">${esc(title)}</a></p>
     <div class="hdrnav">${dlBtns}${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}
@@ -1483,6 +1486,11 @@ function pageAppearanceForm(u0, msg, opt = {}) {
     <input id="ap_iszm" name="iszm" type="number" inputmode="numeric" min="12" max="20" value="${esc(us.ui_iszm || "")}" placeholder="默认 14">
     <label for="ap_iszd">导航内容文字大小 · 电脑（12 到 20，留空默认 17）</label>
     <input id="ap_iszd" name="iszd" type="number" inputmode="numeric" min="12" max="20" value="${esc(us.ui_iszd || "")}" placeholder="默认 17">
+    <h3>站标</h3>
+    <label for="ap_bd">深色主题站标图片网址 · 留空用内置黑金图标</label>
+    <input id="ap_bd" name="badge_dark" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_badge_dark || "")}" placeholder="https://example.com/badge-dark.png">
+    <label for="ap_bl">浅色主题站标图片网址 · 留空用内置绿色图标</label>
+    <input id="ap_bl" name="badge_light" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_badge_light || "")}" placeholder="https://example.com/badge-light.png">
     <h3>背景图</h3>
     <label for="ap_bgh">横版背景图网址 · 电脑和平板用（留空不铺背景）</label>
     <input id="ap_bgh" name="bgh" type="url" inputmode="url" maxlength="300" value="${esc(us.ui_bgh || "")}" placeholder="https://example.com/bg-wide.jpg">
@@ -1535,7 +1543,7 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   if (!f) { await load(); return ok(pageAppearanceForm(u0, "", opt)); }
   const g = (k) => String(f.get(k) == null ? "" : f.get(k)).trim();
   if (String(f.get("act") || "") !== "savesui") { await load(); return ok(pageAppearanceForm(u0, "", opt), 400); }
-  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd", "ui_bgh", "ui_bgv", "ui_bghl", "ui_bgvl", "ui_bgon", "ui_bgop", "ui_carda"];
+  const UIK = ["ui_title_c", "ui_btn_c", "ui_font", "ui_cm", "ui_cd", "ui_w", "ui_h2a", "ui_iszm", "ui_iszd", "ui_bgh", "ui_bgv", "ui_bghl", "ui_bgvl", "ui_badge_dark", "ui_badge_light", "ui_bgon", "ui_bgop", "ui_carda"];
   const setK = async (k, v) => {
     if (v) await env.DB.prepare("INSERT INTO user_settings(user_id,k,v) VALUES(?,?,?) ON CONFLICT(user_id,k) DO UPDATE SET v=excluded.v").bind(u0.id, k, v).run();
     else await env.DB.prepare("DELETE FROM user_settings WHERE user_id=? AND k=?").bind(u0.id, k).run();
@@ -1568,6 +1576,9 @@ async function pageAppearance(req, env, u0, user, form, opt = {}) {
   const bghl = URL_OK(g("bghl")) ? g("bghl").slice(0, 300) : "";
   const bgvl = URL_OK(g("bgvl")) ? g("bgvl").slice(0, 300) : "";
   await setK("ui_bgh", bgh); await setK("ui_bgv", bgv); await setK("ui_bghl", bghl); await setK("ui_bgvl", bgvl);
+  const badgeDark = URL_OK(g("badge_dark")) ? g("badge_dark").slice(0, 300) : "";
+  const badgeLight = URL_OK(g("badge_light")) ? g("badge_light").slice(0, 300) : "";
+  await setK("ui_badge_dark", badgeDark); await setK("ui_badge_light", badgeLight);
   await setK("ui_bgon", bgon); await setK("ui_bgop", bgop);
   const cardan = Number(g("carda"));
   const carda = (Number.isFinite(cardan) && cardan >= 0 && cardan <= 100) ? String(Math.round(cardan)) : "";

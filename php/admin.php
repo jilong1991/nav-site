@@ -176,6 +176,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setting_set('ui_bgv', ok_url(post('ui_bgv', '')));
         setting_set('ui_bghl', ok_url(post('ui_bghl', '')));
         setting_set('ui_bgvl', ok_url(post('ui_bgvl', '')));
+        setting_set('ui_badge_dark', ok_url(post('ui_badge_dark', '')));
+        setting_set('ui_badge_light', ok_url(post('ui_badge_light', '')));
         setting_set('ui_bgon', post('ui_bgon', '0') === '1' ? '1' : '0');
         setting_set('ui_bgop', (string)max(0, min(100, (int)post('ui_bgop', 40))));
         $note = '已保存外观设置';
@@ -418,6 +420,8 @@ if ($view === 'home') {
         . '<label for="c4">亮色模式竖版背景图网址</label><input id="c4" name="ui_bgvl" value="' . $v('ui_bgvl', '') . '">'
         . '<label for="c5">背景暗色遮罩</label><select id="c5" name="ui_bgon"><option value="1"' . (setting('ui_bgon', '0') === '1' ? ' selected' : '') . '>开</option><option value="0"' . (setting('ui_bgon', '0') !== '1' ? ' selected' : '') . '>关</option></select>'
         . '<label for="c6">遮罩深度（0-100）</label><input id="c6" name="ui_bgop" type="number" min="0" max="100" value="' . $v('ui_bgop', '40') . '">'
+        . '<label for="c7">深色主题站标网址（留空用内置黑金图标）</label><input id="c7" name="ui_badge_dark" type="url" inputmode="url" value="' . $v('ui_badge_dark', '') . '" placeholder="https://example.com/badge-dark.png">'
+        . '<label for="c8">浅色主题站标网址（留空用内置绿色图标）</label><input id="c8" name="ui_badge_light" type="url" inputmode="url" value="' . $v('ui_badge_light', '') . '" placeholder="https://example.com/badge-light.png">'
         . '<p><button type="submit">保存外观</button></p></form>';
 } elseif ($view === 'other') {
     $open = (int)setting('reg_open', 1);

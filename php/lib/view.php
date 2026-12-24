@@ -81,6 +81,8 @@ function ui() {
         'wrapmax' => (int)setting('ui_wrapmax', 1340),
         'cm' => (int)setting('ui_cm', 4),
         'cd' => (int)setting('ui_cd', 5),
+        'badge_dark' => setting('ui_badge_dark', ''),
+        'badge_light' => setting('ui_badge_light', ''),
         'reg_open' => (int)setting('reg_open', 1),
     );
     /* 登录用户自己的网站设置覆盖全站（与 Worker 版 siteFor/uiOf 同义） */
@@ -95,6 +97,7 @@ function ui() {
             'copyright' => 'copyright', 'footer_html' => 'footer', 'quotes' => 'quotes',
             'ui_title_c' => 'title_c', 'ui_btn_c' => 'btn_c', 'ui_h2a' => 'h2align',
             'ui_bgh' => 'bgh', 'ui_bgv' => 'bgv', 'ui_bghl' => 'bghl', 'ui_bgvl' => 'bgvl',
+            'ui_badge_dark' => 'badge_dark', 'ui_badge_light' => 'badge_light',
         );
         foreach ($map as $k => $to) if (isset($us[$k]) && $us[$k] !== '') $u[$to] = $us[$k];
         foreach (array('ui_iszm' => 'iszm', 'ui_iszd' => 'iszd', 'ui_carda' => 'carda', 'ui_bgon' => 'bgon',
@@ -166,8 +169,8 @@ function page_head($title, $extra_head, $hdrTitle = null) {
     echo '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>' . e($title) . '</title>' . head_css() . (string)$extra_head . '</head><body>'
         . '<header><div class="hdtop"><h1 class="hdtitle"><a href="/">'
-        . '<img class="site-badge badge-dark" src="/assets/img/badge-dark.png" alt="" aria-hidden="true">'
-        . '<img class="site-badge badge-light" src="/assets/img/badge-light.png" alt="" aria-hidden="true">'
+        . '<img class="site-badge badge-dark" src="' . e($u['badge_dark'] !== '' ? $u['badge_dark'] : '/assets/img/badge-dark.png') . '" alt="" aria-hidden="true">'
+        . '<img class="site-badge badge-light" src="' . e($u['badge_light'] !== '' ? $u['badge_light'] : '/assets/img/badge-light.png') . '" alt="" aria-hidden="true">'
         . e($hdrTitle === null ? $u['site_name'] : $hdrTitle) . '</a></h1>' . $nav . '</div></header>'
         . '<div class="wrap">';
 }

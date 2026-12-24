@@ -412,7 +412,7 @@ if ($path === '/mysite') {
                 exit;
             }
         } elseif ($act === 'savesui') {
-            $keys = array('ui_wrapmax', 'ui_iszm', 'ui_iszd', 'ui_cm', 'ui_cd', 'ui_w', 'ui_title_c', 'ui_btn_c', 'ui_h2a', 'ui_bgh', 'ui_bgv', 'ui_bghl', 'ui_bgvl', 'ui_bgon', 'ui_bgop', 'ui_carda', 'ui_iszm', 'ui_iszd');
+            $keys = array('ui_wrapmax', 'ui_iszm', 'ui_iszd', 'ui_cm', 'ui_cd', 'ui_w', 'ui_title_c', 'ui_btn_c', 'ui_h2a', 'ui_bgh', 'ui_bgv', 'ui_bghl', 'ui_bgvl', 'ui_bgon', 'ui_bgop', 'ui_carda', 'ui_badge_dark', 'ui_badge_light', 'ui_iszm', 'ui_iszd');
             foreach ($keys as $k) {
                 $v = trim((string)post($k, ''));
                 if ($v !== '') uset_set((int)$u['id'], $k, mb_substr($v, 0, 200, 'UTF-8'));
@@ -454,6 +454,7 @@ if ($path === '/mysite') {
             'ui_bgh' => '暗色模式背景图（横版网址）', 'ui_bgv' => '暗色模式背景图（竖版网址）',
             'ui_bghl' => '亮色模式背景图（横版网址）', 'ui_bgvl' => '亮色模式背景图（竖版网址）',
             'ui_bgon' => '背景图透明度（0 ~ 100，数字越大图越明显）',
+            'ui_badge_dark' => '深色主题站标网址（留空跟随全站）', 'ui_badge_light' => '浅色主题站标网址（留空跟随全站）',
             'ui_bgop' => '卡片间距（数字越大越松）',
             'ui_cm' => '卡片外边距', 'ui_cd' => '卡片内边距', 'ui_wrapmax' => '内容最大宽度（像素）'
         );
