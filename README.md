@@ -1,62 +1,35 @@
-<p align="center"><img src="docs/cover-repo.jpg" width="320" alt="龙龙本人半身照"></p>
-
 # 龙龙视障导航（nav-site）
 
-一个给盲人、低视力用户的导航站，纯 Cloudflare Worker + D1 + KV 实现，不依赖任何服务器、不需要备案、几乎没有成本。界面专门按读屏（NVDA、争渡、保益、TalkBack、旁白）的习惯打磨：每个按钮都有中文无障碍标签，焦点顺序按阅读习惯排，不用字号缩放、不弹无意义提示。
+同一个仓库里放两套程序，数据共用一份：
 
-## 功能
+| 目录 | 是什么 | 运行环境 |
+|---|---|---|
+| `worker/` | Cloudflare Worker 版（线上在跑的就是这套） | Cloudflare Workers + D1 + KV |
+| `php/` | PHP + MySQL 安装版（开发中） | Nginx/Apache + PHP 8.1+ + MySQL |
+| `data/` | 站点数据快照，两套程序共用 | — |
 
-- **公共库**：按分组排列的盲网站点，数字越大越靠前；格子可跑马灯滚动显示长名字
-- **搜索**：全站搜索 / 本站搜索 / 跳到百度（下拉框三选一），带「清空」一键恢复
-- **明暗两套主题**：按钮会读出「切换到浅色模式 / 切换到深色模式」
-- **账号**：注册、登录、找回密码（密保问题），语音数字验证码
-- **专属页**：每个用户有自己的 `/用户名` 导航页，可自建站点、自建分组、从公共库挑站
-- **用户网站设置**：网站名、图标、页脚图标链接、联系方式、随机诗句、版权、附加页脚，全部只影响自己的专属页，留空自动继承全站
-- **个人中心**：内容管理、分组管理、提站进公共库、导出/导入 CSV（支持选文件或粘贴）
-- **后台**：站点与分组管理、用户管理（分组显示、代改密码、邮箱）、提站审核（同意上架/修改后上架/拒绝上架）、全站数据导出导入、站点设置
-- **键盘热键**：Alt+X / Alt+Z 快速切换页面导航
+## worker/（Cloudflare Worker 版）
 
-## 结构
+    cd worker
+    python3 build.py      # 生成 build/index.js
+    wrangler deploy       # 发布
 
-```
-src/index.js      Worker 主程序（单文件，含全部路由、模板、CSS）
-build.py          把 assets 里的数字音频内联成 base64，生成 build/index.js
-assets/           0-9 的语音验证码音频
-build/index.js    可部署产物
-```
+改数据：
 
-## 部署
+    wrangler d1 execute nav-site-apac --remote --file=xxx.sql
 
-1. 建 D1 数据库和 KV 命名空间，在 `wrangler.toml` 里填绑定：
+- 数据库：D1 `nav-site-apac`（id f377979d-113d-460e-b70e-4a81498de0b5）
+- 存储：KV `NAVKV`
+- 定时任务：每天 21:17 把站点数据自动推到本仓库 `data/`；另有下载页刷新与每月体检
 
-```toml
-name = "nav-site"
-main = "build/index.js"
-compatibility_date = "2024-01-01"
+## php/（PHP + MySQL 安装版）
 
-[[d1_databases]]
-binding = "DB"
-database_name = "nav-site"
-database_id = "<你的 D1 id>"
+目标：前台、后台功能与 URL 结构和 `worker/` 版一致，可独立部署到任何支持 PHP 的服务器。
 
-[[kv_namespaces]]
-binding = "NAVKV"
-id = "<你的 KV id>"
-```
+安装流程（规划）：上传 → 访问 `install.php` → 环境检测 → 数据库 → 站点信息与管理员 → 初始化（空站 / 内置数据 / 上传 JSON）→ 自动删除 install.php 并生成 install.lock。
 
-2. 设置管理员密码：`wrangler secret put ADMIN_PASS`
-3. 构建并发布：
+## data/
 
-```bash
-python3 build.py
-node --check build/index.js
-wrangler deploy
-```
-
-首次访问会在 D1 里自动建表；后台入口 `/admin`，管理员账号固定为 `jilong1991`。
-
-## 说明
-
-数据表（users / sites / groups / user_private / user_hidden / user_cats / moderation / settings / user_settings / pwdlock / stats / shares）都带 `CREATE TABLE IF NOT EXISTS`，空库第一次访问即可跑起来。
-
-注册验证码用 0-9 的中文语音，方便看不见图形验证码的人。
+- `sites-YYYY-MM-DD.json`：每日快照（groups + sites）
+- `latest.json`：最新一份，稳定地址
+- `*.sql`：可回灌 D1 / SQLite 的语句
