@@ -124,8 +124,8 @@ function head_css() {
         $extra .= '@media (max-aspect-ratio:3/4){body{background-image:linear-gradient(rgba(0,0,0,0.25),rgba(0,0,0,0.25)),url("' . e($darkv) . '");}}';
     }
     if ($lighth !== '') {
-        $extra .= 'body.light{background-image:url("' . e($lighth) . '");background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;}';
-        $extra .= '@media (max-aspect-ratio:3/4){body.light{background-image:url("' . e($lightv) . '");}}';
+        $extra .= 'body.light{background-image:url("' . e($lighth) . '");background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;background-color:var(--bg);}';
+        $extra .= '@media (max-width:767px){body.light{background-image:url("' . e($lightv) . '");}}';
     }
     /* 有背景图时，页头与搜索栏只留 8% 托底 + 毛玻璃，避免整块实色挡住背景（与 Worker 版一致） */
     if ($darkh !== '' || $lighth !== '') {
