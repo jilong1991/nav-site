@@ -127,6 +127,13 @@ function head_css() {
         $extra .= 'body.light{background-image:url("' . e($lighth) . '");background-size:cover;background-position:center center;background-attachment:fixed;background-repeat:no-repeat;}';
         $extra .= '@media (max-aspect-ratio:3/4){body.light{background-image:url("' . e($lightv) . '");}}';
     }
+    /* 有背景图时，页头与搜索栏只留 8% 托底 + 毛玻璃，避免整块实色挡住背景（与 Worker 版一致） */
+    if ($darkh !== '' || $lighth !== '') {
+        $extra .= 'header{background:rgba(18,18,18,0.08);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}';
+        $extra .= '.searchbar input,.searchbar select{background:rgba(18,18,18,0.08)}';
+        $extra .= 'body.light header{background:rgba(255,255,255,0.08)}';
+        $extra .= 'body.light .searchbar input,body.light .searchbar select{background:rgba(255,255,255,0.08)}';
+    }
     if ($u['bgon']) {
         $o = max(0, min(100, (int)$u['bgop'])) / 100;
         $extra .= 'body::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,' . $o . ');pointer-events:none;}';
