@@ -77,6 +77,13 @@ export default {
   async scheduled(event, env, ctx) {
     const c = String(event.cron || "");
     if (c === "0 */6 * * *") { ctx.waitUntil(healthRetry(env).catch(() => null)); return; }
+    if (c === "17 21 * * *") {
+      ctx.waitUntil((async () => {
+        await dlRefresh(env).catch(() => null);
+        await ghBackup(env).catch(() => null);
+      })());
+      return;
+    }
     if (c === "5 3 1 * *") {
       ctx.waitUntil((async () => {
         await healthRun(env, "all", 0).catch(() => null);
@@ -1843,9 +1850,47 @@ async function packAll(env) {
   };
 }
 
+function utf8b64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+
+// 把站点内容推到 GitHub 仓库留档（每天 21:17 随定时任务跑一次）
+async function ghBackup(env) {
+  const tok = env.GH_TOKEN;
+  if (!tok) return { err: "没配置 GH_TOKEN" };
+  const repo = env.GH_REPO || "jilong1991/nav-site";
+  const date = today();
+  const g = (await env.DB.prepare("SELECT id,name,sort FROM groups ORDER BY sort").all()).results || [];
+  const s = (await env.DB.prepare("SELECT id,name,url,cat,desc,sort,clicks,visible FROM sites ORDER BY id").all()).results || [];
+  const dump = {
+    exported_at: nowCN(), db: "nav-site-apac", groups: g, sites: s,
+    counts: { sites: s.length, groups: g.length, visible: s.filter((x) => x.visible).length },
+  };
+  const text = JSON.stringify(dump, null, 1);
+  const b64 = utf8b64(text);
+  const api = "https://api.github.com/repos/" + repo + "/contents/";
+  const hdr = { authorization: "Bearer " + tok, accept: "application/vnd.github+json", "user-agent": "nav-site-backup", "content-type": "application/json" };
+  const put = async (path, msg) => {
+    let sha = "";
+    const r0 = await fetch(api + path + "?ref=main", { headers: hdr });
+    if (r0.ok) { const j = await r0.json().catch(() => null); if (j && j.sha) sha = j.sha; }
+    const body = { message: msg, content: b64, branch: "main" };
+    if (sha) body.sha = sha;
+    const r = await fetch(api + path, { method: "PUT", headers: hdr, body: JSON.stringify(body) });
+    return r.ok ? "" : "状态 " + r.status;
+  };
+  const e1 = await put("data/sites-" + date + ".json", "自动备份 站点数据 " + date);
+  const e2 = await put("data/latest.json", "自动备份 最新快照 " + date);
+  await env.NAVKV.put("bk:gh", JSON.stringify({ at: nowCN(), repo, path: "data/sites-" + date + ".json", size: text.length, err: e1 || e2 || "" }));
+  return { err: e1 || e2 || "" };
+}
+
 async function backupNow(env) {
   const api = await env.NAVKV.get("img:api");
-  if (!api) return { err: "图床上传地址没配置，先让管理员写进 KV 的 img:api。" };
   const data = await packAll(env);
   const nm = "nav-backup-" + today().replace(/-/g, "") + ".json";
   const body = new FormData();
@@ -3102,6 +3147,10 @@ async function pageAdmin(req, env, url) {
   if (url.searchParams.get("bk") === "1") {
     const r = await backupNow(env);
     return redirect("/admin?v=other&msg=" + encodeURIComponent(r.err ? r.err : ("备份成功：" + r.url)));
+  }
+  if (url.searchParams.get("bkgh") === "1") {
+    const r = await ghBackup(env);
+    return redirect("/admin?v=other&msg=" + encodeURIComponent(r.err ? ("推送 GitHub 失败：" + r.err) : "已推送到 GitHub 仓库"));
   }
 
   // 页面
