@@ -1,13 +1,13 @@
 
 :root{
   --bg:#121212; --fg:#ffffff; --dim:#b3b3b3; --card:#1d1d1d; --line:#3a3a3a;
-  --accent:#ffffff; --accent-fg:#111111; --focus:#ffd166;
+  --accent:#ffffff; --accent-fg:#111111; --focus:#ffd166; --hoverc:#2f2f2f;
   --title-c:#7fd1a8; --btn-c:#ffd166; --btn-fg:#111111;
   --base-font:18px; --cm:4; --cd:5; --wrapmax:1340px;
 }
 body.light{
   --bg:#ffffff; --fg:#111111; --dim:#555555; --card:#ffffff; --line:#c8c8c8;
-  --accent:#111111; --accent-fg:#ffffff; --focus:#0a58ca;
+  --accent:#111111; --accent-fg:#ffffff; --focus:#0a58ca; --hoverc:#e6ecf5;
   --title-c:#1d6f4a; --btn-c:#7a5200; --btn-fg:#ffffff;
 }
 *{box-sizing:border-box}
@@ -61,7 +61,7 @@ section.cat.sub h3{font-size:17px;margin:0 0 12px;color:var(--title-c);text-alig
 ul.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--cm),minmax(0,1fr));gap:10px}
 ul.list li{position:relative;display:block}
 ul.list li a{color:var(--fg);display:block;padding:14px 6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--item-size-m,14px);line-height:1.45;min-height:52px;box-sizing:border-box}
-ul.list li a:hover,ul.list li a:focus{border-color:var(--accent)}
+ul.list li a:hover,ul.list li a:focus{background:var(--hoverc)}
 ul.list li a span{display:inline-block;white-space:nowrap}
 ul.list li a.marq span{animation:mq var(--dur,4s) ease-in-out infinite alternate}
 @keyframes mq{from{transform:translateX(var(--half,0px))}to{transform:translateX(calc(var(--half,0px) * -1))}}

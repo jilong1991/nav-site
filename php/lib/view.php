@@ -132,10 +132,12 @@ function head_css() {
         $extra .= 'body::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,' . $o . ');pointer-events:none;}';
         $extra .= 'body.light::before{background:rgba(255,255,255,' . $o . ');}';
     }
-    return '<link rel="stylesheet" href="/assets/site.css"><style>' . $extra . '</style>';
+    $ver = @filemtime(NAV_ROOT . '/assets/site.css');
+    return '<link rel="stylesheet" href="/assets/site.css?v=' . $ver . '"><style>' . $extra . '</style>';
 }
 
 function page_head($title, $extra_head, $hdrTitle = null) {
+    if (!headers_sent()) { header('Cache-Control: no-cache, no-store, must-revalidate'); header('Pragma: no-cache'); }
     $u = ui();
     $user = me();
     $hdr = array();
@@ -228,7 +230,22 @@ function marq_script() {
 /** 点击统计：与 Worker 版一致的 beacon，直接外链不跳内部页 */
 function click_script() {
     return '<script>(function(){document.addEventListener("click",function(ev){var a=ev.target&&ev.target.closest?ev.target.closest("a[data-sid]"):null;if(!a)return;var id=a.getAttribute("data-sid");if(!id)return;'
-        . 'try{if(navigator.sendBeacon){navigator.sendBeacon("/api/click?id="+encodeURIComponent(id));}else{var x=document.createElement("img");x.src="/api/click?id="+encodeURIComponent(id);}}catch(e){}});})();</script>';
+        . 'try{if(navigator.sendBeacon){navigator.sendBeacon("/api/click?id="+encodeURIComponent(id));}else{var x=document.createElement("img");x.src="/api/click?id="+encodeURIComponent(id);}}catch(e){}});})();</script>'
+        . keynav_script();
+}
+
+/** 站内快捷键：Alt+X 在站点格子间跳，Alt+Z 在分组标题间跳，加 Shift 反向（与 Worker 版一致） */
+function keynav_script() {
+    return '<script>(function(){'
+        . 'function nl(k){return Array.prototype.slice.call(document.querySelectorAll("[data-nav=" + String.fromCharCode(34) + k + String.fromCharCode(34) + "]"));}'
+        . 'document.addEventListener("keydown",function(e){if(!e.altKey){return;}var k=null;'
+        . 'if(e.code==="KeyX"){k="x";}else if(e.code==="KeyZ"){k="z";}else{return;}'
+        . 'var list=nl(k);if(!list.length){return;}e.preventDefault();'
+        . 'var cur=document.activeElement,idx=-1,i;for(i=0;i<list.length;i++){if(list[i]===cur){idx=i;break;}}'
+        . 'var n=-1;if(idx<0&&!e.shiftKey&&cur&&cur.compareDocumentPosition){for(i=0;i<list.length;i++){if(cur.compareDocumentPosition(list[i])&4){n=i;break;}}}'
+        . 'if(n<0){if(e.shiftKey){n=idx<=0?list.length-1:idx-1;}else{n=idx<0?0:(idx+1)%list.length;}}'
+        . 'var el=list[n],tag=el.tagName;if(tag!=="A"&&tag!=="BUTTON"&&tag!=="INPUT"){el.setAttribute("tabindex","-1");}'
+        . 'el.focus();if(el.scrollIntoView){el.scrollIntoView({block:"center"});}},true);})();</script>';
 }
 
 /* ---------- 搜索栏（提示随范围联动） ---------- */
