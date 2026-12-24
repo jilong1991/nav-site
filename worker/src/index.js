@@ -412,7 +412,7 @@ function html(body, opts = {}) {
   const logged = !!(user || admin);
   const setLink = (logged && opts.showSet) ? `<a href="/settings" aria-label="设置">设置</a>` : "";
   const loginLink = logged ? "" : `<a href="/login" aria-label="登录">登录</a>`;
-  const acctMenu = `<details class="hdr-menu"><summary aria-label="打开菜单">菜单</summary><div class="hdr-menu-panel" role="menu" aria-label="账号菜单"><a href="/me">我的站点</a><a href="/settings">设置</a>${adminLink}<a href="/logout" data-nav="x">退出</a></div></details>`;
+  const acctMenu = `<details class="hdr-menu"><summary aria-label="我的">我的</summary><div class="hdr-menu-panel" role="menu" aria-label="我的"><a href="/me">我的站点</a><a href="/settings">设置</a>${adminLink}<a href="/logout" data-nav="x">退出</a></div></details>`;
   const navRow = admin ? `<a href="/" aria-label="切换到前台网站">切换前台</a>` : "";
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);

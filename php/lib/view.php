@@ -161,8 +161,8 @@ function page_head($title, $extra_head, $hdrTitle = null) {
         if (is_admin()) $menu[] = '<a href="/admin">后台</a>';
         $menu[] = '<form class="hdrlogout" method="post" action="/logout">' . csrf_field()
             . '<button type="submit" class="ghost">退出</button></form>';
-        $hdr[] = '<details class="hdr-menu"><summary aria-label="打开菜单">菜单</summary>'
-            . '<div class="hdr-menu-panel" role="menu" aria-label="账号菜单">' . implode('', $menu) . '</div></details>';
+        $hdr[] = '<details class="hdr-menu"><summary aria-label="我的">我的</summary>'
+            . '<div class="hdr-menu-panel" role="menu" aria-label="我的">' . implode('', $menu) . '</div></details>';
     } else {
         $hdr[] = '<a href="/login">登录</a>';
     }
