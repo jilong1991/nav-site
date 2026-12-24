@@ -151,20 +151,22 @@ function page_head($title, $extra_head, $hdrTitle = null) {
     $u = ui();
     $user = me();
     $hdr = array();
+    $menu = array();
     foreach (dl_links() as $d) {
         $hdr[] = '<a href="' . e($d['href']) . '" aria-label="' . e($d['label'] !== '' ? $d['label'] : $d['name']) . '">' . e($d['name']) . '</a>';
     }
     if ($user) {
-        $hdr[] = '<a href="/me">我的站点</a>';
+        $menu[] = '<a href="/me">我的站点</a>';
+        $menu[] = '<a href="/settings">设置</a>';
+        if (is_admin()) $menu[] = '<a href="/admin">后台</a>';
+        $menu[] = '<form class="hdrlogout" method="post" action="/logout">' . csrf_field()
+            . '<button type="submit" class="ghost">退出</button></form>';
+        $hdr[] = '<details class="hdr-menu"><summary aria-label="打开菜单">菜单</summary>'
+            . '<div class="hdr-menu-panel" role="menu" aria-label="账号菜单">' . implode('', $menu) . '</div></details>';
     } else {
         $hdr[] = '<a href="/login">登录</a>';
     }
-    if (is_admin()) $hdr[] = '<a href="/admin">后台</a>';
     $hdr[] = '<button type="button" id="themeBtn" class="ghost" aria-label="当前是暗色模式，按下切换到浅色模式">暗</button>';
-    if ($user) {
-        $hdr[] = '<form class="hdrlogout" method="post" action="/logout">' . csrf_field()
-            . '<button type="submit" class="ghost">退出</button></form>';
-    }
     $nav = '<div class="hdrnav">' . implode('', $hdr) . '</div>';
     echo '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>' . e($title) . '</title>' . head_css() . (string)$extra_head . '</head><body>'
@@ -209,7 +211,9 @@ function page_foot() {
         . 'b.setAttribute("aria-label",light?"当前是浅色模式，按下切换到深色模式":"当前是暗色模式，按下切换到浅色模式");}'
         . 'sync();b.addEventListener("click",function(){body.classList.toggle("light");sync();'
         . 'try{localStorage.setItem("navTheme",body.classList.contains("light")?"light":"dark");}catch(e){}});'
-        . '})();</script>';
+        . '})();'
+        . 'document.addEventListener("click",function(e){var m=document.querySelector(".hdr-menu");'
+        . 'if(!m||!m.open)return;if(!m.contains(e.target))m.open=false;},true);</script>';
     echo '</body></html>';
 }
 

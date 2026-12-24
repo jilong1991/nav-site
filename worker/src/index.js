@@ -412,6 +412,7 @@ function html(body, opts = {}) {
   const logged = !!(user || admin);
   const setLink = (logged && opts.showSet) ? `<a href="/settings" aria-label="设置">设置</a>` : "";
   const loginLink = logged ? "" : `<a href="/login" aria-label="登录">登录</a>`;
+  const acctMenu = `<details class="hdr-menu"><summary aria-label="打开菜单">菜单</summary><div class="hdr-menu-panel" role="menu" aria-label="账号菜单"><a href="/me">我的站点</a><a href="/settings">设置</a>${adminLink}<a href="/logout" data-nav="x">退出</a></div></details>`;
   const navRow = admin ? `<a href="/" aria-label="切换到前台网站">切换前台</a>` : "";
   const dl = Object.assign({ name: "下载", label: "读屏软件下载入口", hidden: false, href: "/download" }, opts.dl || GLOBAL_DL);
   const dlList = (opts.dlPages && opts.dlPages.length) ? opts.dlPages : (GLOBAL_PAGES && GLOBAL_PAGES.length && !opts.dl ? GLOBAL_PAGES : [dl]);
@@ -434,7 +435,7 @@ ${extraHead}
 <header>
   <div class="hdtop">
     <p class="hdtitle"><a href="/"><img class="site-badge badge-dark" src="${esc(ui.badge_dark || BADGE.dark)}" alt="" aria-hidden="true"><img class="site-badge badge-light" src="${esc(ui.badge_light || BADGE.light)}" alt="" aria-hidden="true">${esc(title)}</a></p>
-    <div class="hdrnav">${dlBtns}${loginLink}${setLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
+    <div class="hdrnav">${dlBtns}${logged ? acctMenu : loginLink}<button class="ghost" type="button" id="themeBtn">暗</button></div>
   </div>
   ${navRow ? `<div class="hdrnav hdrow2" role="navigation" aria-label="页头导航">${navRow}</div>` : ""}
 </header>
@@ -485,6 +486,11 @@ ${S.icp ? `<p class="footer-icp"><a href="https://beian.miit.gov.cn/" target="_b
     sync();
     var l=document.getElementById('live'); l.textContent= light?'已切换到亮色主题':'已切换到暗黑主题';
   });
+  document.addEventListener('click',function(e){
+    var m=document.querySelector('.hdr-menu');
+    if(!m||!m.open) return;
+    if(!m.contains(e.target)) m.open=false;
+  },true);
   function initMarq(){
     var links=document.querySelectorAll('ul.list li a');
     for(var i=0;i<links.length;i++){

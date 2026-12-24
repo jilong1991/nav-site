@@ -130,3 +130,13 @@ body.light ul.list li a:hover,body.light ul.list li a:focus{background:var(--hov
   .hdrnav{gap:4px}
   .hdrnav a{padding-left:8px;padding-right:8px}
 }
+
+/* 页头账号菜单：登录后把「我的站点/设置/后台/退出」收进菜单 */
+.hdr-menu{position:relative}
+.hdr-menu summary{list-style:none;display:inline-flex;align-items:center;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:14px;white-space:nowrap;cursor:pointer;color:var(--fg)}
+.hdr-menu summary::-webkit-details-marker{display:none}
+.hdr-menu summary::marker{content:""}
+.hdr-menu-panel{position:absolute;right:0;top:calc(100% + 6px);min-width:150px;display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.hdr-menu-panel a,.hdr-menu-panel button{display:block;width:100%;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--fg);text-decoration:none;font-size:14px;white-space:nowrap;cursor:pointer}
+.hdr-menu-panel .hdrlogout{margin:0}
+.hdr-menu-panel .hdrlogout button{width:100%}
