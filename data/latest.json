@@ -1,5 +1,5 @@
 {
- "exported_at": "2026-12-25 05:17",
+ "exported_at": "2026-12-26 05:17",
  "db": "nav-site-apac",
  "groups": [
   {
@@ -736,7 +736,7 @@
    "cat": "盲网推荐",
    "desc": "盲用多功能工具箱：红绿灯识别、伴奏分离、AI识别与音乐、多平台",
    "sort": 48,
-   "clicks": 3,
+   "clicks": 4,
    "visible": 1
   },
   {
